@@ -193,6 +193,7 @@ impl Traffic {
         // (#1773: off, an early timetable bus waits at every stop, as in OMSI)
         let settings = crate::settings::Settings::load();
         sim.timed_waits_only = settings.ai_wait_timed_stops_only;
+        sim.right_on_red = settings.ai_right_on_red;
         sim.reaction_factor = settings.ai_reaction;
         Ok(Traffic::with_sim(sim, root))
     }

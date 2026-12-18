@@ -93,6 +93,9 @@ pub struct AiCar {
     /// The light (controller, lamp) whose line its front went over while it showed
     /// yellow, until that light is behind it.
     pub amber: Option<(usize, usize)>,
+    /// A turn towards the kerb against a red light (the `ai_right_on_red` setting): where
+    /// it stands at the line and the permission it has once it has stood there.
+    pub red_turn: super::lights::RedTurn,
     pub passing: Option<Passing>,
     /// Finished (a dead end, the end of a timetable trip, given up): taken off the road as
     /// soon as nobody can see it.
@@ -1036,6 +1039,7 @@ impl TrafficSim {
             since_player_at_light: f32::MAX,
             reserved: Vec::new(),
             amber: None,
+            red_turn: Default::default(),
             passing: None,
             gone: false,
             fresh: 1.5,

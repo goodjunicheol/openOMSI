@@ -406,6 +406,8 @@ pub struct SceneryGuard {
     pub rejected: bool,
     /// What it gave up keeping out of while recovering (for everybody's list).
     pub gave_up: Vec<Obb>,
+    /// Seconds its body has stood off its way (`tick::OffWay`).
+    pub off_way: f32,
 }
 
 impl SceneryGuard {

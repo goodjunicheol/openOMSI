@@ -430,6 +430,8 @@ const gameplay = {
         { type: 'select', key: 'ai_max_humans', label: 'People at once', options: [['50', '50'], ['100', '100'], ['200', '200'], ['400', '400'], ['720', '720'], ['1000', '1000']] },
         // (off: an early bus waits at every stop, as in OMSI)
         { type: 'toggle', key: 'ai_wait_timed_stops_only', label: 'Timetable buses ahead of time wait only at timed stops' },
+        // (off: AI cars wait out every red, as in OMSI)
+        { type: 'toggle', key: 'ai_right_on_red', label: 'AI cars turn right on red after stopping' },
       ],
     },
     {

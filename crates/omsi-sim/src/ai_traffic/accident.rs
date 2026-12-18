@@ -306,6 +306,7 @@ impl TrafficSim {
     /// The accidents of `player`'s hits numbered before `seq`.
     fn clear_accidents_before(&mut self, player: u32, seq: u32) -> usize {
         let mut n = 0;
+        let net = &self.net;
         for c in self.cars.iter_mut().filter(|c| c.body.is_loose()) {
             if self
                 .accident
@@ -316,6 +317,14 @@ impl TrafficSim {
                 self.accident.by_car.remove(&c.id);
                 c.body.set_loose(false);
                 c.state.blinker = 0;
+                // knocked off its way (turned across the road, pushed against a wall), it
+                // would wait there for a body that waits for it (`tick::OffWay`): the police
+                // put it back onto its way at once
+                let link = super::body_link::link(&c.state, net, &c.body);
+                if !link.known || !link.on_way {
+                    c.body.put_back();
+                    c.guard.off_way = 0.0;
+                }
                 n += 1;
             }
         }

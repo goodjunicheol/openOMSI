@@ -3640,6 +3640,8 @@ pub fn settings_from_text_on(text: Option<&str>, phone: bool) -> Value {
     // an early timetable bus waits only at the stops the timetable times (off: at every
     // stop, as in OMSI; #1773)
     v["ai_wait_timed_stops_only"] = json!(false);
+    // AI cars turning right may go on red after stopping at the line (this build's default)
+    v["ai_right_on_red"] = json!(true);
     v["ibis_auto_stop"] = json!(false);
     v["pax_bad_driving"] = json!(true);
     v["pax_late_tolerance_min"] = json!(5.0);
@@ -4537,6 +4539,7 @@ pub fn settings_from_text_on(text: Option<&str>, phone: bool) -> Value {
             | "mirror_shadows"
             | "mirror_particles"
             | "ai_wait_timed_stops_only"
+            | "ai_right_on_red"
             | "ibis_auto_stop"
             | "pax_bad_driving"
             | "pax_no_ticket"
@@ -5385,6 +5388,7 @@ pub fn settings_to_text(v: &Value, old: Option<&str>) -> String {
         "ai_wait_timed_stops_only={}\n",
         b("ai_wait_timed_stops_only", false)
     ));
+    text.push_str(&format!("ai_right_on_red={}\n", b("ai_right_on_red", true)));
     text.push_str(&format!(
         "trip_summary={}\nfull_tank={}\n",
         b("trip_summary", true),

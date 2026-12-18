@@ -187,6 +187,8 @@ impl TrafficSim {
             unsched_factor,
             max_scheduled,
             timed_waits_only: false,
+            right_on_red: false,
+            off_way_reset: super::tick::OFF_WAY_RESET,
             reaction_factor: 1.0,
             no_timetable_buses: false,
             viewer: None,
