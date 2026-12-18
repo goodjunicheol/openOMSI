@@ -82,6 +82,12 @@ impl TrafficSim {
             };
             let aspect = TrafficLightController::aspect(ctl.state(li));
             if light_holds(aspect, d - front) {
+                if self.right_on_red && self.red_turn_may_go(i, way, k, (c, li), aspect, d - front)
+                {
+                    // (gone on red with leave: not a red run for `stats`)
+                    amber = Some((c, li));
+                    continue;
+                }
                 stop = Some(d);
                 break;
             }
@@ -100,7 +106,70 @@ impl TrafficSim {
             }
         }
         self.cars[i].amber = amber;
+        // the light it had leave to turn against is behind it
+        let red_turn = &mut self.cars[i].red_turn;
+        if let Some(a) = red_turn.leave {
+            if !way
+                .iter()
+                .skip(1)
+                .any(|&(l, _)| self.net.lanes[l].traffic_light == Some(a))
+            {
+                *red_turn = RedTurn::default();
+            }
+        }
         stop
+    }
+
+    /// May car `i`, held by `light` (showing `aspect`, its line `gap` m ahead of its front) at
+    /// the start of `way[k]`, turn towards the kerb against it (`right_on_red`)? Only red,
+    /// only a street lane that turns towards the kerb (right where the traffic keeps right)
+    /// there or right after it, and only once the car has stood at the line for
+    /// `RED_TURN_STAND` seconds; from then on it has leave until the light is behind it, and
+    /// gives way at the junction to everybody (`junctions::weigh_crossings`).
+    fn red_turn_may_go(
+        &mut self,
+        i: usize,
+        way: &[(usize, f32)],
+        k: usize,
+        light: (usize, usize),
+        aspect: Aspect,
+        gap: f32,
+    ) -> bool {
+        if self.cars[i].red_turn.leave == Some(light) {
+            return true;
+        }
+        let kerb = if self.net.left_hand { 1 } else { 2 };
+        let lane = way[k].0;
+        let turns = |l: usize| {
+            let lane = &self.net.lanes[l];
+            lane.kind == LaneKind::Street && lane.turn == kerb
+        };
+        let car = &self.cars[i];
+        let ok = aspect == Aspect::Red
+            && !self.emergency.is_siren(car.id)
+            && self.net.lanes[car.state.lane].kind == LaneKind::Street
+            && (turns(lane)
+                || way
+                    .get(k + 1)
+                    .is_some_and(|&(l, d)| d - way[k].1 < RED_TURN_STUB && turns(l)));
+        let standing = ok && gap < RED_TURN_LINE && car.state.speed < 0.1;
+        let now = self.time;
+        let red_turn = &mut self.cars[i].red_turn;
+        if !standing {
+            red_turn.since = None;
+            return false;
+        }
+        let since = *red_turn.since.get_or_insert((light, now));
+        if since.0 != light {
+            red_turn.since = Some((light, now));
+            return false;
+        }
+        if now - since.1 >= RED_TURN_STAND {
+            red_turn.leave = Some(light);
+            red_turn.since = None;
+            return true;
+        }
+        false
     }
 
     /// The railway signals' aspects from where the trains are: a signal shows go (1, or 2
@@ -483,6 +552,22 @@ pub fn reset_light_runtime(ctl: &mut TrafficLightController, day_time: f64) {
     fresh.running = ctl.running;
     fresh.start(ctl.time - ctl.offset as f64);
     *ctl = fresh;
+}
+
+/// Seconds a car stands at a red light's line before it may turn towards the kerb against it.
+pub const RED_TURN_STAND: f32 = 2.0;
+/// Its front is at the line this close to it (m).
+pub const RED_TURN_LINE: f32 = 3.0;
+/// The turn may begin on the lane after the light's, this short (m).
+pub const RED_TURN_STUB: f32 = 15.0;
+
+/// A car's turn towards the kerb against a red light (`TrafficSim::right_on_red`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RedTurn {
+    /// The light it stands at the line of, and since when (sim time, s).
+    pub since: Option<((usize, usize), f32)>,
+    /// The light it has leave to go against, until that light is behind it.
+    pub leave: Option<(usize, usize)>,
 }
 
 /// Whether a light showing `aspect` holds a car whose front is `gap` m before its line

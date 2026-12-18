@@ -1256,6 +1256,13 @@ impl TrafficSim {
                     continue; // passed already
                 }
                 let (oncoming, must_yield, equals, signed) = self.crossing_rank(l, m);
+                // turning towards the kerb against a red light, it gives way to everybody as
+                // at a give-way sign (`lights::RedTurn`)
+                let (must_yield, equals, signed) = if car.red_turn.leave.is_some() {
+                    (true, false, true)
+                } else {
+                    (must_yield, equals, signed)
+                };
                 // this car's front to the meeting place
                 let my_room = point - c.before - st.front;
                 // A driver who gives way by a sign and can still stop has not taken the way

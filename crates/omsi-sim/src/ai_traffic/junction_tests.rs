@@ -1444,3 +1444,96 @@ fn a_driver_standing_at_his_line_can_still_stop() {
     // of two close in time, the one standing at its line does not go first for it
     assert!(goes_first((1.0, 8.0, 4.0, 9), (1.4, 0.6, 0.0, 1)));
 }
+
+/// `right_on_red`: the signalled path of `signalled` marked as a turn towards the kerb.
+fn kerb_turn_on_red(setting: bool, turn: i32) -> (Fixture, TrafficSim, u64) {
+    let f = Fixture::new();
+    let mut net = signalled(false, false);
+    net.lanes[1].turn = turn;
+    let mut t = with_lights(&f, net, 1);
+    t.right_on_red = setting;
+    show(&mut t, 0, 0);
+    let id = car(&mut t, &f, 0, 120.0, 0x91, 8.0);
+    (f, t, id)
+}
+
+/// With `right_on_red` a car turning right stops at the red light's line first, then goes.
+#[test]
+fn a_right_turn_goes_on_red_after_stopping_at_the_line() {
+    let (_f, mut t, id) = kerb_turn_on_red(true, 2);
+    let mut stood = false;
+    for _ in 0..(20.0 / super::fixed_step::SIM_DT) as usize {
+        t.tick(super::fixed_step::SIM_DT, None);
+        let Some(c) = t.cars.iter().find(|c| c.id == id) else {
+            break;
+        };
+        if over_line(&t, id) < 0.3 && c.state.speed < 0.1 {
+            stood = true;
+        }
+        assert!(
+            stood || over_line(&t, id) < 0.3,
+            "it went over the line without stopping"
+        );
+    }
+    assert!(stood, "it never stopped at the line");
+    assert!(
+        t.cars
+            .iter()
+            .find(|c| c.id == id)
+            .is_none_or(|c| over_line(&t, c.id) > 5.0),
+        "it still waits at red"
+    );
+}
+
+/// Without the setting, and for a car going straight on, the red holds as in OMSI.
+#[test]
+fn red_still_holds_without_the_setting_or_the_turn() {
+    for (setting, turn) in [(false, 2), (true, 0), (true, 1)] {
+        let (_f, mut t, id) = kerb_turn_on_red(setting, turn);
+        ticks(&mut t, 20.0);
+        assert!(
+            over_line(&t, id) < 0.3 && get(&t, id).state.speed < 0.1,
+            "setting {setting}, turn {turn}: it went on red"
+        );
+    }
+}
+
+/// Turning right on red it gives way to the traffic it joins, whatever the signs say.
+#[test]
+fn a_right_turn_on_red_gives_way_to_the_main_road() {
+    let f = Fixture::new();
+    let mut net = shared_exit();
+    net.lanes[3].traffic_light = Some((0, 0));
+    let mut t = with_lights(&f, net, 1);
+    t.right_on_red = true;
+    show(&mut t, 0, 0);
+    let side = car(&mut t, &f, 1, 0.0, 0x92, 0.0);
+    let front = get(&t, side).state.front;
+    t.cars.iter_mut().find(|c| c.id == side).unwrap().state.s = 100.0 - 0.8 - front;
+    // (it has stood at its line: the main road's car comes as it gets leave)
+    ticks(&mut t, 2.5);
+    assert_eq!(get(&t, side).state.lane, 1, "it went before standing");
+    let main = car(&mut t, &f, 0, 70.0, 0x93, 12.0);
+    let mut main_through = false;
+    for _ in 0..(25.0 / super::fixed_step::SIM_DT) as usize {
+        t.tick(super::fixed_step::SIM_DT, None);
+        let m = t.cars.iter().find(|c| c.id == main);
+        main_through |= m.is_none_or(|c| c.state.lane == 4);
+        if let Some(m) = m.filter(|c| c.state.lane == 0) {
+            assert!(m.state.speed > 8.0, "the main road's car braked for it");
+        }
+        let s = get(&t, side);
+        if !main_through {
+            assert_eq!(
+                s.state.lane, 1,
+                "it pulled out in front of the main road's car"
+            );
+        }
+    }
+    assert!(main_through, "the main road's car never got through");
+    assert_ne!(
+        get(&t, side).state.lane,
+        1,
+        "it never went after the main road's car"
+    );
+}

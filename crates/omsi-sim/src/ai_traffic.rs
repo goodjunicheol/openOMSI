@@ -222,6 +222,14 @@ pub struct TrafficSim {
     /// Omsi.exe, where the 20 s check (0x7d9bdc) runs against every station's time, the ones
     /// shared out by distance too (0x616afc -> 0x73b474).
     pub timed_waits_only: bool,
+    /// The `ai_right_on_red` setting: a car turning towards the kerb (right where the
+    /// traffic keeps right) may go against a red light once it has stood at the line, and
+    /// then gives way to everybody, as at a give-way sign (`lights::RedTurn`).
+    pub right_on_red: bool,
+    /// Seconds a road vehicle's body may stand off its way - turned across the road against
+    /// a wall, wedged beside it - before it is put back onto its way (`tick::OffWay`; 0:
+    /// never).
+    pub off_way_reset: f32,
     /// The `ai_reaction` setting: a factor on every AI driver's reaction time (1.0: as
     /// `model::personality` draws it, about 0.8 s). Below 1.0 a queue pulls away closer
     /// together; `model::scale_reaction` keeps it from going under `PULL_OUT_WAIT`.

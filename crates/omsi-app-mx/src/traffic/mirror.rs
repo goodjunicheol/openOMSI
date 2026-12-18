@@ -96,6 +96,7 @@ impl Traffic {
             since_player_at_light: f32::MAX,
             reserved: Vec::new(),
             amber: None,
+            red_turn: Default::default(),
             passing: None,
             gone: false,
             fresh: 0.0,

@@ -46,8 +46,49 @@ type BodyWork<'a> = (
 /// by the cars' times of the step before): below it the frame's thread runs them alone.
 pub const BODY_SECS_PER_HELPER: f64 = 0.5e-3;
 
+/// Seconds a road vehicle's body may stand off its way before it is put back onto it
+/// (`TrafficSim::off_way_reset`).
+pub const OFF_WAY_RESET: f32 = 15.0;
+/// A body that moves slower than this (m/s) stands, for `OffWay`.
+const OFF_WAY_STANDS: f32 = 0.3;
+/// A body this far behind its planner (m) is stuck behind its way, for `OffWay`.
+const OFF_WAY_BEHIND: f32 = 6.0;
+
+/// A body stuck off its way: turned across the road against a wall, wedged beside it or
+/// left behind its plan, where neither the planner (which waits for it, `body_link`) nor
+/// the body's own steering gets it free - the car stood there for good and the road behind
+/// it was blocked. Once it has stood so for the reset time it is put back onto its way, as
+/// a car just put on the road. A car knocked loose by the player stands for its accident
+/// (`accident`) and is left alone.
+pub struct OffWay;
+
+impl OffWay {
+    /// One step of car's body `body` with what its planner learned of it (`link`): true
+    /// when it is to be put back now.
+    pub fn step(
+        off_way: &mut f32,
+        body: &AiBody,
+        link: &crate::traffic::BodyLink,
+        dt: f32,
+        reset: f32,
+    ) -> bool {
+        let watched = reset > 0.0 && body.kind == MotionKind::Road && !body.is_loose();
+        let stuck = !link.known || !link.on_way || link.lead > OFF_WAY_BEHIND;
+        if !watched || !stuck || body.moved >= OFF_WAY_STANDS {
+            *off_way = 0.0;
+            return false;
+        }
+        *off_way += dt;
+        if *off_way >= reset {
+            *off_way = 0.0;
+            return true;
+        }
+        false
+    }
+}
+
 /// One car's body and scripts in a step (see `TrafficSim::step_bodies`).
-fn step_body(net: &Network, dt: f32, scripts: bool, profile: bool, w: &mut BodyWork) {
+fn step_body(net: &Network, dt: f32, scripts: bool, profile: bool, reset: f32, w: &mut BodyWork) {
     let (state, body, vehicle, frame, trail, secs, guard, owed) = (
         &mut *w.0, &mut *w.1, &mut *w.2, &mut *w.3, &mut *w.4, &mut *w.5, &mut *w.6, &mut *w.7,
     );
@@ -76,6 +117,20 @@ fn step_body(net: &Network, dt: f32, scripts: bool, profile: bool, w: &mut BodyW
             .map(|g| g.as_ref() as &dyn Fn(f64, f64) -> Option<f64>),
         contact.as_deref(),
     );
+    if OffWay::step(&mut guard.off_way, body, &link, dt, reset) {
+        if profile || omsi_cfg::flags::OMSI_DEBUG_STUCK.is_set() {
+            log::info!(
+                "ai body off its way at ({:.0}, {:.0}) for {reset:.0} s: put back onto it",
+                body.position.x,
+                body.position.y
+            );
+        }
+        body.put_back();
+        guard.recover = 0.0;
+        guard.stuck = 0.0;
+        guard.contact = None;
+        guard.held = 0.0;
+    }
     body.apply(vehicle);
     if rail && !vehicle.trailers.is_empty() {
         // the coupled cars (a train's, a tram's sections) on the track it
@@ -1688,13 +1743,14 @@ impl TrafficSim {
         work.sort_by(|a, b| b.5.total_cmp(a.5));
         let total: f32 = work.iter().map(|w| *w.5).sum();
         let scripts = self.step_scripts;
+        let reset = self.off_way_reset;
         // (a step without the scripts is the bodies alone, a small part of what the cars
         // took when their scripts ran: the workers are woken for it only when even that
         // share is worth it)
         let share = if scripts { 1.0 } else { 0.2 };
         let helpers = omsi_cfg::par::helpers_for(total as f64 * share, BODY_SECS_PER_HELPER);
         omsi_cfg::par::frame_each(&mut work, helpers, |w| {
-            step_body(net, dt, scripts, profile, w)
+            step_body(net, dt, scripts, profile, reset, w)
         });
     }
 

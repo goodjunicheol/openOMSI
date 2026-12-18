@@ -944,6 +944,13 @@ impl AiBody {
         }
     }
 
+    /// Put the body back onto its way at the next step: it stands where its planner is,
+    /// straight along the way, as a car just put on the road (`OffWay`).
+    pub fn put_back(&mut self) {
+        self.started = false;
+        self.moved = 0.0;
+    }
+
     /// Take a step back: the pose before it (`before`), the wheels still turned as they
     /// were turned in it. A body whose step ran into something stands where it was; had the
     /// steering gone back with the pose, the next step turned the same corner into the same

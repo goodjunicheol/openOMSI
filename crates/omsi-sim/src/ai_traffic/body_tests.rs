@@ -656,3 +656,108 @@ fn a_step_to_the_parallel_path_of_the_next_piece_is_a_lane_change() {
     assert!(worst < 12.0, "the body turned {worst:.1}° off the road");
     assert!(slowest > 5.0, "it slowed to {slowest:.1} m/s");
 }
+
+/// A body that stands off its way - turned across the road beside it after a recovery or a
+/// blow - while its planner stands too: the planner waits for the body, the body follows a
+/// planner that does not move, and neither ever went on (the road behind it blocked for
+/// good). Once it has stood so for `OFF_WAY_RESET` seconds it is put back onto its way.
+#[test]
+fn a_body_stuck_off_its_way_is_put_back_onto_it() {
+    let f = Fixture::new();
+    let mut t = traffic(&f, turn(15.0));
+    let id = add_car(&mut t, &f, 0, 40.0, 0x7a, Some(10.0));
+    for _ in 0..50 {
+        t.advance(0.02, None);
+    }
+    let i = t.cars.iter().position(|c| c.id == id).unwrap();
+    let st = t.cars[i].state.clone();
+    let net = &t.net;
+    let mut body = t.cars[i].body.clone();
+    body.place(
+        &|d| st.way_point(net, d) + DVec3::new(3.5, 0.0, 0.0),
+        None,
+        None,
+        0.0,
+    );
+    body.heading = (body.heading + 100.0).rem_euclid(360.0);
+    body.moved = 0.0;
+    t.cars[i].body = body;
+    t.cars[i].state.speed = 0.0;
+    t.cars[i].state.body = body_link::link(&t.cars[i].state, &t.net, &t.cars[i].body);
+    let on_way = |t: &TrafficSim| {
+        let c = &t.cars[i];
+        body_link::project(&c.state, &t.net, &c.body, 1.5)
+            .is_some_and(|p| p.on_way && p.side.abs() < 0.5 && p.turn < 10.0)
+    };
+    let reset = super::tick::OFF_WAY_RESET;
+    let mut freed = None;
+    for k in 0..((reset + 5.0) / 0.02) as usize {
+        t.advance(0.02, None);
+        if freed.is_none() && on_way(&t) {
+            freed = Some(k as f32 * 0.02);
+        }
+    }
+    let freed = freed.expect("the body was never put back onto its way");
+    assert!(
+        freed <= reset + 0.5,
+        "it stood off its way for {freed:.1} s"
+    );
+}
+
+/// A car the player knocked loose stands for its accident: it is not put back.
+#[test]
+fn a_loose_body_is_not_put_back() {
+    let mut off = 0.0;
+    let f = Fixture::new();
+    let mut body = AiBody::new(&f.ty.def, MotionKind::Road);
+    body.set_loose(true);
+    let link = crate::traffic::BodyLink::default();
+    for _ in 0..2000 {
+        assert!(!super::tick::OffWay::step(
+            &mut off, &body, &link, 0.02, 15.0
+        ));
+    }
+    body.set_loose(false);
+    let put_back = (0..800).any(|_| super::tick::OffWay::step(&mut off, &body, &link, 0.02, 15.0));
+    assert!(put_back, "a stuck body was never put back");
+}
+
+/// A car the player knocked across the road goes back onto its way as soon as the police
+/// have taken the accident up: it does not stand there waiting for itself.
+#[test]
+fn the_police_put_a_car_knocked_off_its_way_back_onto_it() {
+    let f = Fixture::new();
+    let mut t = traffic(&f, turn(15.0));
+    let id = add_car(&mut t, &f, 0, 40.0, 0x7b, Some(10.0));
+    for _ in 0..50 {
+        t.advance(0.02, None);
+    }
+    let i = t.cars.iter().position(|c| c.id == id).unwrap();
+    t.cars[i].body.set_loose(true);
+    t.accident.knock(id, super::accident::LOCAL, 0);
+    let st = t.cars[i].state.clone();
+    let net = &t.net;
+    let mut body = t.cars[i].body.clone();
+    body.place(
+        &|d| st.way_point(net, d) + DVec3::new(3.5, 0.0, 0.0),
+        None,
+        None,
+        0.0,
+    );
+    body.heading = (body.heading + 100.0).rem_euclid(360.0);
+    t.cars[i].body = body;
+    for _ in 0..100 {
+        t.advance(0.02, None);
+    }
+    assert!(t.accident_open());
+    assert_eq!(t.clear_accidents(), 1);
+    for _ in 0..25 {
+        t.advance(0.02, None);
+    }
+    let c = &t.cars[i];
+    let p = body_link::project(&c.state, &t.net, &c.body, 1.5).expect("near its way");
+    assert!(
+        p.on_way && p.side.abs() < 0.5 && p.turn < 10.0,
+        "half a second after the police it still stands off its way: {p:?}"
+    );
+}
