@@ -3,7 +3,7 @@ struct SsaoParams {
     inv_proj: mat4x4<f32>,
     // x radius (m), y strength, z width, w height
     params: vec4<f32>,
-    // xy: the projection's off-centre shift (m20, m21), zero for a symmetric frustum
+    // xy: projection's off-centre shift; z: AO size divisor; w: hemisphere samples
     shift: vec4<f32>,
     // x the wide occlusion's reach (m), y its strength (0 = off), z the bounced light's
     // gain (0 = off), w the largest radiance a bounce is taken from (1 = 10 000 cd/m²)
@@ -37,12 +37,16 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
     return out;
 }
 
+fn ao_div() -> i32 {
+    return max(2, i32(p.shift.z));
+}
+
 // view-space position of a pixel (reversed Z: the depth is 0 at the far plane)
 fn view_pos(px: vec2<i32>) -> vec3<f32> {
     let size = vec2<i32>(i32(p.params.z), i32(p.params.w));
     let c = clamp(px, vec2<i32>(0), size - vec2<i32>(1));
-    // the AO runs at half the picture's size; the depth prepass is full size
-    let d = textureLoad(t_depth, c * 2, 0);
+    // the depth prepass stays full size
+    let d = textureLoad(t_depth, c * ao_div(), 0);
     let ndc = vec2<f32>((f32(c.x) + 0.5) / p.params.z * 2.0 - 1.0, 1.0 - (f32(c.y) + 0.5) / p.params.w * 2.0);
     let h = p.inv_proj * vec4<f32>(ndc, d, 1.0);
     return h.xyz / h.w;
@@ -50,12 +54,13 @@ fn view_pos(px: vec2<i32>) -> vec3<f32> {
 
 // view-space depth (negative, metres) of a raw depth value
 fn lin(d: f32) -> f32 {
-    let h = p.inv_proj * vec4<f32>(0.0, 0.0, d, 1.0);
-    return h.z / h.w;
+    // (inv_proj * (0, 0, d, 1), without the two columns multiplied by zero)
+    let h = p.inv_proj[2].zw * d + p.inv_proj[3].zw;
+    return h.x / h.y;
 }
 
 // A 4x4 ordered pattern rather than white noise: every 4x4 block of pixels holds the same
-// sixteen sample rotations, so the 6x6 blur that follows averages them out completely.
+// sixteen sample rotations, so the 4x4 blur that follows averages them out completely.
 // White noise per pixel left a grain that stood still on the screen while the world moved
 // under it - a faint film of static in front of the eyes.
 fn hash(v: vec2<f32>) -> f32 {
@@ -92,7 +97,7 @@ fn bounce_unpack(t: vec4<f32>) -> vec3<f32> {
 @fragment
 fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.clip.xy);
-    let d0 = textureLoad(t_depth, px * 2, 0);
+    let d0 = textureLoad(t_depth, px * ao_div(), 0);
     if (d0 <= 0.0) {
         return vec4<f32>(1.0, 60000.0, 0.0, 0.0); // sky
     }
@@ -119,7 +124,7 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
     // moved as the head turned: close to the camera the radius shrinks with the distance.
     let radius = min(p.params.x, 0.3 + 0.1 * -pos.z);
     var occ = 0.0;
-    let count = 12;
+    let count = clamp(i32(p.shift.w), 8, 12);
     for (var i = 0; i < count; i = i + 1) {
         let fi = f32(i);
         // a spiral over the hemisphere, denser near the middle
@@ -135,7 +140,7 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
         if (q.x < 0.0 || q.y < 0.0 || q.x >= p.params.z || q.y >= p.params.w) {
             continue;
         }
-        let qz = lin(textureLoad(t_depth, vec2<i32>(q) * 2, 0));
+        let qz = lin(textureLoad(t_depth, vec2<i32>(q) * ao_div(), 0));
         // occluded when the scene surface is in front of the sample, within range
         let dz = qz - sp.z;
         let range = smoothstep(0.0, 1.0, radius / max(abs(pos.z - qz), 0.0001));
@@ -167,7 +172,7 @@ fn fs_ssao(in: VsOut) -> @location(0) vec4<f32> {
                 continue;
             }
             let qc = vec2<i32>(q);
-            let qz = lin(textureLoad(t_depth, qc * 2, 0));
+            let qz = lin(textureLoad(t_depth, qc * ao_div(), 0));
             let dz = qz - sp.z;
             // a surface counts for what it takes of the hemisphere: not further in front of
             // the sample than the sample is from the point (a wall over the point, not
@@ -242,7 +247,7 @@ fn project(v: vec3<f32>) -> vec2<f32> {
     return vec2<f32>((ndc.x + 1.0) * 0.5 * p.params.z, (1.0 - ndc.y) * 0.5 * p.params.w);
 }
 
-// --- blur: 6x6 window over the raw AO, keeps edges by depth
+// --- blur: 4x4 window over the raw AO, keeps edges by depth
 @group(0) @binding(2) var t_ao: texture_2d<f32>;
 
 const TENT = array<f32, 36>(
@@ -258,19 +263,19 @@ const TENT = array<f32, 36>(
 fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
     let px = vec2<i32>(in.clip.xy);
     let size = vec2<i32>(i32(p.params.z), i32(p.params.w));
-    let z0 = lin(textureLoad(t_depth, px * 2, 0));
+    let d0 = textureLoad(t_depth, px * ao_div(), 0);
+    let z0 = lin(d0);
     // Without bounced light (every pipeline but the Enhanced one, and the Enhanced with the
-    // bounce off) the blur is the plain 6x6 one: as cheap and as it always was.
+    // bounce off) the blur is the plain 4x4 one: as cheap and as it always was.
     if (p.wide.z <= 0.0) {
         var sum0 = 0.0;
         var wsum0 = 0.0;
-        // 6x6 window: covers every rotation of the 4x4 pattern at least once in each row and
-        // column, and the depth weight keeps the occlusion from bleeding across an edge (a
+        // 4x4 window: every rotation of the 4x4 pattern exactly once, and the depth weight keeps the occlusion from bleeding across an edge (a
         // relative tolerance: far surfaces are allowed a larger step)
-        for (var y = -3; y <= 2; y = y + 1) {
-            for (var x = -3; x <= 2; x = x + 1) {
+        for (var y = -2; y <= 1; y = y + 1) {
+            for (var x = -2; x <= 1; x = x + 1) {
                 let c = clamp(px + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
-                let z = lin(textureLoad(t_depth, c * 2, 0));
+                let z = lin(textureLoad(t_depth, c * ao_div(), 0));
                 let tol0 = 0.3 + 0.02 * abs(z0);
                 let w = select(0.0, 1.0, abs(z - z0) < tol0);
                 sum0 = sum0 + textureLoad(t_ao, c, 0).r * w;
@@ -278,23 +283,23 @@ fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
             }
         }
         let blurred0 = select(1.0, sum0 / wsum0, wsum0 > 0.0);
-        return vec4<f32>(select(1.0, blurred0, (bitcast<u32>(blurred0) & 0x7f800000u) != 0x7f800000u), select(-z0, 60000.0, textureLoad(t_depth, px * 2, 0) <= 0.0), 0.0, 0.0);
+        return vec4<f32>(select(1.0, blurred0, (bitcast<u32>(blurred0) & 0x7f800000u) != 0x7f800000u), select(-z0, 60000.0, d0 <= 0.0), 0.0, 0.0);
     }
     var sum = 0.0;
     var gi_sum = vec3<f32>(0.0);
     var wsum = 0.0;
     var gsum = 0.0;
-    // With the bounce the same 6x6 window for both: the occlusion's weight falls off
+    // With the bounce the same 4x4 window for both: the occlusion's weight falls off
     // smoothly (a hard cut left the pattern standing wherever a slanting ground's steps from
     // pixel to pixel came near it); the bounced light, smooth by nature and noisier by its
     // few hits, takes a looser depth tolerance and a tent over the window, so one hit
     // leaves a soft spot, not a square.
     let tol = 0.3 + 0.04 * abs(z0);
     let gtol = 0.5 + 0.1 * abs(z0);
-    for (var y = -3; y <= 2; y = y + 1) {
-        for (var x = -3; x <= 2; x = x + 1) {
+    for (var y = -2; y <= 1; y = y + 1) {
+        for (var x = -2; x <= 1; x = x + 1) {
             let c = clamp(px + vec2<i32>(x, y), vec2<i32>(0), size - vec2<i32>(1));
-            let z = lin(textureLoad(t_depth, c * 2, 0));
+            let z = lin(textureLoad(t_depth, c * ao_div(), 0));
             let dz = abs(z - z0);
             let tap = textureLoad(t_ao, c, 0);
             let w = 1.0 - smoothstep(0.5 * tol, tol, dz);
@@ -308,5 +313,5 @@ fn fs_blur(in: VsOut) -> @location(0) vec4<f32> {
     let blurred = select(1.0, sum / wsum, wsum > 0.0);
     let gi = select(vec3<f32>(0.0), gi_sum / gsum, gsum > 0.0);
     let pk = bounce_pack(gi);
-    return vec4<f32>(select(1.0, blurred, (bitcast<u32>(blurred) & 0x7f800000u) != 0x7f800000u), select(-z0, 60000.0, textureLoad(t_depth, px * 2, 0) <= 0.0), pk.x, pk.y);
+    return vec4<f32>(select(1.0, blurred, (bitcast<u32>(blurred) & 0x7f800000u) != 0x7f800000u), select(-z0, 60000.0, d0 <= 0.0), pk.x, pk.y);
 }

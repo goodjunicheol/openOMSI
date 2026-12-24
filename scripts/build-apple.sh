@@ -131,7 +131,7 @@ sim() {
     app="$dist/derived/Build/Products/Release-iphonesimulator/openOMSI.app"
     xcrun simctl boot "$device" 2>/dev/null || true
     xcrun simctl install "$device" "$app"
-    xcrun simctl launch "$device" io.github.turbo-devv.openomsi
+    xcrun simctl launch "$device" org.openomsi.openomsi
 }
 
 mac() {
@@ -139,14 +139,14 @@ mac() {
     project
     mkdir -p "$dist"
     if [ -n "$team" ]; then
-        xcb -scheme openOMSI-macOS -configuration Release -archivePath "$dist/openOMSI-macOS.xcarchive" OPENOMSI_SKIP_RUST=1 archive
+        xcb -scheme openOMSI-macOS -configuration Release -archivePath "$dist/openOMSI-macOS.xcarchive" OPENOMSI_SKIP_RUST=1 archive $(asc_auth)
         cat > "$dist/export-mac.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>method</key><string>developer-id</string>
 <key>teamID</key><string>$team</string>
-<key>signingStyle</key><string>automatic</string>
+$(mac_export_signing developer-id)
 </dict></plist>
 EOF
         xcb -exportArchive -archivePath "$dist/openOMSI-macOS.xcarchive" -exportPath "$dist" -exportOptionsPlist "$dist/export-mac.plist" $(asc_auth)
@@ -157,7 +157,7 @@ EOF
             rm -f "$dist/openOMSI-notarize.zip"
         fi
     else
-        xcb -scheme openOMSI-macOS -configuration Release -derivedDataPath "$dist/derived" OPENOMSI_SKIP_RUST=1 CODE_SIGN_IDENTITY=- build
+        xcb -scheme openOMSI-macOS -configuration Release -derivedDataPath "$dist/derived" ARCHS="${OPENOMSI_MAC_ARCHS:-$(uname -m)}" OPENOMSI_SKIP_RUST=1 CODE_SIGN_IDENTITY=- build
         rm -rf "$dist/openOMSI.app"
         cp -R "$dist/derived/Build/Products/Release/openOMSI.app" "$dist/"
     fi
@@ -169,6 +169,28 @@ EOF
 asc_auth() {
     if [ -n "${OPENOMSI_ASC_KEY_ID:-}" ]; then
         echo "-allowProvisioningUpdates -authenticationKeyPath $OPENOMSI_ASC_KEY -authenticationKeyID $OPENOMSI_ASC_KEY_ID -authenticationKeyIssuerID $OPENOMSI_ASC_ISSUER"
+    fi
+}
+
+# Export signing with a distribution certificate and profile installed beforehand
+# (OPENOMSI_IOS_PROFILE, the profile's name): cloud signing needs an Admin API key.
+ios_export_signing() {
+    if [ -n "${OPENOMSI_IOS_PROFILE:-}" ]; then
+        printf '<key>signingStyle</key><string>manual</string>\n<key>signingCertificate</key><string>Apple Distribution</string>\n<key>provisioningProfiles</key><dict><key>org.openomsi.openomsi</key><string>%s</string></dict>\n' "$OPENOMSI_IOS_PROFILE"
+    else
+        echo '<key>signingStyle</key><string>automatic</string>'
+    fi
+}
+
+# The Mac exports, the same way: the Developer ID certificate, or for the Mac App Store the
+# Apple Distribution and Mac Installer certificates with OPENOMSI_MAC_STORE_PROFILE.
+mac_export_signing() {
+    if [ -z "${OPENOMSI_MAC_STORE_PROFILE:-}" ]; then
+        echo '<key>signingStyle</key><string>automatic</string>'
+    elif [ "$1" = developer-id ]; then
+        printf '<key>signingStyle</key><string>manual</string>\n<key>signingCertificate</key><string>Developer ID Application</string>\n'
+    else
+        printf '<key>signingStyle</key><string>manual</string>\n<key>signingCertificate</key><string>Apple Distribution</string>\n<key>installerSigningCertificate</key><string>3rd Party Mac Developer Installer</string>\n<key>provisioningProfiles</key><dict><key>org.openomsi.openomsi</key><string>%s</string></dict>\n' "$OPENOMSI_MAC_STORE_PROFILE"
     fi
 }
 
@@ -184,7 +206,7 @@ ipa() {
 <plist version="1.0"><dict>
 <key>method</key><string>app-store-connect</string>
 <key>teamID</key><string>$team</string>
-<key>signingStyle</key><string>automatic</string>
+$(ios_export_signing)
 <key>destination</key><string>export</string>
 </dict></plist>
 EOF
@@ -206,7 +228,7 @@ mac_store() {
 <plist version="1.0"><dict>
 <key>method</key><string>app-store-connect</string>
 <key>teamID</key><string>$team</string>
-<key>signingStyle</key><string>automatic</string>
+$(mac_export_signing store)
 <key>destination</key><string>export</string>
 </dict></plist>
 EOF

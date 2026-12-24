@@ -106,15 +106,16 @@ fn the_presets_rise_in_steps() {
     }
 }
 
-/// Low is Vanilla, which draws no ambient occlusion, sun shadows or detail grain: it leaves them as
-/// they are, so that a player who picks Low and goes back to Vanilla+ finds them on, and what is not
-/// graphics (the video memory) stays as it was.
+/// Low is Vanilla: it starts with the sun's shadows off, keeps ambient occlusion and detail grain
+/// as they are, and leaves what is not graphics (the video memory) alone. The other presets start
+/// the shadows on; the player can change them after any preset.
 #[test]
-fn low_then_back_to_vanilla_plus_keeps_the_shadows() {
+fn low_then_back_to_vanilla_plus_sets_then_restores_the_shadows() {
     let low = &graphics_presets()[0].1;
-    for k in ["ssao", "shadows", "detail_textures"] {
+    for k in ["ssao", "detail_textures", "ground_bump"] {
         assert!(low.get(k).is_none(), "{k}");
     }
+    assert_eq!(low["shadows"], json!(false));
     let mut v = settings_from_text(Some("graphics=vanilla_plus\nvideo_memory=3000\n"));
     apply_graphics_profile(low, &mut v);
     assert_eq!(effective_mode(&v), "vanilla");
@@ -127,9 +128,16 @@ fn low_then_back_to_vanilla_plus_keeps_the_shadows() {
             &saved["shadows"],
             &saved["ssao"],
             &saved["detail_textures"],
+            &saved["ground_bump"],
             &saved["video_memory"]
         ),
-        (&json!(true), &json!(true), &json!(true), &json!(3000))
+        (
+            &json!(false),
+            &json!(true),
+            &json!(true),
+            &json!(false),
+            &json!(3000)
+        )
     );
     let mut back = saved.clone();
     apply_graphics_profile(&graphics_presets()[1].1, &mut back);
@@ -199,6 +207,9 @@ fn a_phone_starts_from_the_games_phone_defaults() {
         ("max_obj_dist", json!("900")),
         ("pax_density", json!(0.7)),
         ("navigator_corner", json!("top-center")),
+        ("mirror_refresh", json!("eco")),
+        ("detail_textures", json!(false)),
+        ("sim_thread", json!(false)),
     ] {
         assert_eq!(phone[k], x, "{k}");
         assert_eq!(saved[k], x, "{k}");
@@ -210,7 +221,7 @@ fn a_phone_starts_from_the_games_phone_defaults() {
             &desktop["max_obj_dist"],
             &desktop["navigator_corner"]
         ),
-        (&json!(4), &json!("auto"), &json!("bottom-left"))
+        (&json!(2), &json!("auto"), &json!("bottom-left"))
     );
     let file = settings_from_text_on(Some("msaa=8\nmax_obj_dist=1500\n"), true);
     assert_eq!(
@@ -225,9 +236,12 @@ fn a_phone_starts_from_the_games_phone_defaults() {
             "shadow_size",
             "mirror_size",
             "max_fps",
+            "sim_thread",
             "max_obj_dist",
             "pax_density",
             "navigator_corner",
+            "mirror_refresh",
+            "detail_textures",
         ]
         .contains(&k.as_str())
         {
@@ -242,6 +256,7 @@ fn a_graphics_profile_holds_the_whole_graphics_tab() {
         "shadow_blobs",
         "brightness",
         "night_brightness",
+        "nightmap_glow",
         "gpu_texture_compression",
     ] {
         assert!(GRAPHICS_PROFILE_KEYS.contains(&k), "{k}");
@@ -251,6 +266,7 @@ fn a_graphics_profile_holds_the_whole_graphics_tab() {
         ("shadow_blobs", json!(false)),
         ("brightness", json!(0.7)),
         ("night_brightness", json!(1.5)),
+        ("nightmap_glow", json!(2.0)),
         ("gpu_texture_compression", json!(false)),
         ("graphics", json!("enhanced")),
         ("language", json!("PTB")),
@@ -269,6 +285,7 @@ fn a_graphics_profile_holds_the_whole_graphics_tab() {
             &saved["shadow_blobs"],
             &saved["brightness"],
             &saved["night_brightness"],
+            &saved["nightmap_glow"],
             &saved["gpu_texture_compression"],
             &saved["graphics"]
         ),
@@ -276,6 +293,7 @@ fn a_graphics_profile_holds_the_whole_graphics_tab() {
             &json!(false),
             &json!(0.7),
             &json!(1.5),
+            &json!(2.0),
             &json!(false),
             &json!("enhanced")
         )

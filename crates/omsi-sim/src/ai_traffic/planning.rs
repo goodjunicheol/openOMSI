@@ -103,7 +103,10 @@ impl TrafficSim {
                     let (d, v) = if foreign {
                         (offset + (os - s_from) - o.state.front, 0.0)
                     } else {
-                        (offset + (os - s_from) - o.state.rear, o.state.speed)
+                        (
+                            offset + (os - s_from) - o.state.rear,
+                            o.state.signed_speed(),
+                        )
                     };
                     if best.map(|b| d < b.0).unwrap_or(true) {
                         best = Some((d.max(0.0), v, j));
@@ -504,7 +507,13 @@ impl TrafficSim {
                 // it (not the head of a queue that waits for a light, a junction or a car),
                 // or the end of a queue standing behind a bus at its stop
                 o.standing_for(self.day_time) > 4.0
-                    || (o.stopped > 25.0 && !o.held && self.cars[i].stopped > 6.0)
+                    || (long_stopped_car_can_be_passed(
+                        o.stopped,
+                        o.held,
+                        o.light_hold,
+                        o.yielding,
+                        o.why.0,
+                    ) && self.cars[i].stopped > 6.0)
                     || (o.stopped > 3.0 && self.standing_queue(j).1)
             }
             Some(_) => player_standing.min(self.cars[i].since_player_at_light) > 10.0,
@@ -542,11 +551,26 @@ impl TrafficSim {
         (len, long)
     }
 
+    /// How far ahead a car moves into a free lane to let the player's bus out of its stop
+    /// (m). Farther out than the standing-obstacle wait below: the bus has only just put
+    /// its indicator on, and the car can finish the change before it reaches the bay.
+    pub const YIELD_OUT_LOOK: f32 = 60.0;
+
     /// Pull out round something that has stopped in front (a bus at its stop, a car that
     /// gave up, the player standing in the lane): a car held for a few seconds behind a
     /// standing obstacle within 25 m moves to a free neighbouring lane - left first, then
-    /// right. With nowhere to go it waits, like everybody else in a jam.
-    pub fn plan_bypass(&mut self, i: usize, lead: LeadOf, standing: bool, ts: &TickScene) {
+    /// right. `yield_out_gap` is the gap to the player's bus indicating out of its stop (and
+    /// that bus is the lead): the move is made at once, without waiting to get stuck, and
+    /// the distance is measured to the bus, not to some other car in between. With nowhere
+    /// to go it waits, like everybody else in a jam.
+    pub fn plan_bypass(
+        &mut self,
+        i: usize,
+        lead: LeadOf,
+        standing: bool,
+        yield_out_gap: Option<f32>,
+        ts: &TickScene,
+    ) {
         let by_lane = &ts.by_lane;
         let gap = lead.map(|l| l.0.gap);
         let st = &self.cars[i].state;
@@ -580,18 +604,26 @@ impl TrafficSim {
             );
         }
         let st = &self.cars[i].state;
+        // a signalling bus is a reason to move over at once; otherwise the driver first
+        // waits for the obstacle to turn out to be a lasting one
+        let ready = yield_out_gap.is_some() || (stuck >= 4.0 && standing);
         if st.change.is_some()
             || self.cars[i].is_rail()
             || st.change_cooldown > 0.0
-            || stuck < 4.0
-            || !standing
+            || !ready
             || self.cars[i].light_hold
             || self.cars[i].yielding
         {
             return;
         }
-        let Some(d) = gap else { return };
-        if d > 25.0 {
+        let Some(d) = yield_out_gap.or(gap) else {
+            return;
+        };
+        if d > (if yield_out_gap.is_some() {
+            Self::YIELD_OUT_LOOK
+        } else {
+            25.0
+        }) {
             return;
         }
         let lane = &self.net.lanes[st.lane];
@@ -707,6 +739,9 @@ impl TrafficSim {
             .filter(|s| s.ri >= at)
         {
             stop.ri = if added { stop.ri + 2 } else { stop.ri - 2 };
+        }
+        if let Some((ri, _)) = car.police.as_mut().filter(|p| p.0 >= at) {
+            *ri = if added { *ri + 2 } else { *ri - 2 };
         }
     }
 
@@ -1127,8 +1162,9 @@ impl TrafficSim {
                 }
                 break;
             }
+            let way = hyp.way(&self.net);
             let c = car.body.sweep_clearance(
-                &|d| hyp.way_point(&self.net, d),
+                &|d| way.point(d),
                 st.speed,
                 st.reaction,
                 accel,
@@ -1453,17 +1489,16 @@ impl TrafficSim {
                 target * (1.0 - smooth((d - until) / back))
             }
         };
+        let base = base.way(net);
         let way = |d: f32| {
-            let p = base.way_point(net, d);
-            let dir = (base.way_point(net, d + 1.0) - p)
-                .truncate()
-                .normalize_or_zero();
+            let p = base.point(d);
+            let dir = (base.point(d + 1.0) - p).truncate().normalize_or_zero();
             p + DVec3::new(dir.y, -dir.x, 0.0) * lat(d) as f64
         };
         self.ghost_blocked(
             i,
             &way,
-            until + back + st.front,
+            (until + back + st.front, 1.0),
             feet,
             plan.who.as_slice(),
             extra,
@@ -1512,3 +1547,19 @@ pub struct PullOut {
     pub until: f32,
     pub back: f32,
 }
+
+/// A long-stopped vehicle is only an obstacle to pass when it is not part of a traffic
+/// queue. Otherwise every car behind a queue member reserves passing room, spreading the
+/// queue out even when the road ahead is simply waiting at a junction.
+fn long_stopped_car_can_be_passed(
+    stopped: f32,
+    held: bool,
+    light_hold: bool,
+    yielding: bool,
+    why: &str,
+) -> bool {
+    stopped > 25.0 && !held && !light_hold && !yielding && why != "lead" && why != "keep_back"
+}
+
+#[cfg(test)]
+mod standing_obstacle_tests;

@@ -346,6 +346,7 @@ impl PeopleSim {
         // the people, however near or however open they are. AI and remote buses keep
         // their own door choices.
         let is_player = bn.id == BusId::Player;
+        let is_inspector = p.is_inspector;
         let doors = self.entry_doors;
         let entry_count = bn.cabin.entries.len();
         let group_entries = bn.cabin.in_group(bn.cabin.entry_points(), group);
@@ -356,7 +357,7 @@ impl PeopleSim {
                     .entries
                     .get(k)
                     .is_some_and(|door| entry_on_platform(side, door.side))
-                && doors.allows(k, entry_count)
+                && (is_inspector || doors.allows(k, entry_count))
         });
         let list: Vec<_> = group_entries
             .into_iter()
@@ -367,7 +368,7 @@ impl PeopleSim {
                     .entries
                     .get(k)
                     .is_some_and(|door| entry_on_platform(side, door.side))
-                    && (!is_player || !has_allowed || doors.allows(k, entry_count))
+                    && (!is_player || is_inspector || !has_allowed || doors.allows(k, entry_count))
                 {
                     point
                 } else {
@@ -521,10 +522,11 @@ impl PeopleSim {
                 }
                 // (#2757) with the setting on they hold where they are until the bus stands
                 // still with a door open: nobody walks into a bus still rolling in, nor
-                // anywhere near it that means crossing in front of it
+                // anywhere near it that means crossing in front of it; standing still is
+                // enough with the second one (#4331), the doors open as they walk up
                 if self.board_when_stopped
                     && (bn.speed.abs() > super::model::BOARD_STOPPED_SPEED
-                        || !bn.entry_open.iter().any(|o| *o))
+                        || (!self.board_at_standstill && !bn.entry_open.iter().any(|o| *o)))
                 {
                     return;
                 }
@@ -575,21 +577,23 @@ impl PeopleSim {
                         if let Some(k) =
                             place.or_else(|| self.reserve_place(bn.id, &bn.cabin.seats, &off))
                         {
-                            let (tk, id) = self.decide_pax_ticket(i, bn);
-                            let price = self
-                                .tickets
-                                .as_ref()
-                                .and_then(|t| t.tickets.get(id.saturating_sub(1) as usize))
-                                .map(|t| t.value)
-                                .unwrap_or(0.0);
                             self.pax_mut(i).unwrap().seat = Some(k);
-                            self.new_ticket(
-                                i,
-                                tk,
-                                id,
-                                if id > 0 { price } else { 0.0 },
-                                bn.id == BusId::Player,
-                            );
+                            if !self.pax(i).unwrap().is_inspector {
+                                let (tk, id) = self.decide_pax_ticket(i, bn);
+                                let price = self
+                                    .tickets
+                                    .as_ref()
+                                    .and_then(|t| t.tickets.get(id.saturating_sub(1) as usize))
+                                    .map(|t| t.value)
+                                    .unwrap_or(0.0);
+                                self.new_ticket(
+                                    i,
+                                    tk,
+                                    id,
+                                    if id > 0 { price } else { 0.0 },
+                                    bn.id == BusId::Player,
+                                );
+                            }
                             self.set_task(i, Task::WalkingToBus, buses, bus_ix, world);
                         }
                     }
@@ -618,6 +622,15 @@ impl PeopleSim {
             }
             Task::SittingInBus => {
                 let Some(b) = p.inside else { return };
+                // (a rider a saved game put aboard: going where the trip's people go, once
+                // the player has a duty)
+                if p.restored && p.dest.is_none() && b == BusId::Player && self.duty.is_some() {
+                    let dest = self.restored_dest(world);
+                    let pp = self.pax_mut(i).unwrap();
+                    pp.restored = false;
+                    pp.dest = dest;
+                    return;
+                }
                 let reg = at_stops.get(&b).cloned().unwrap_or_default();
                 let km = self.odometer.get(&b).copied().unwrap_or(0.0);
                 if let Some(bn) = bn {
@@ -861,11 +874,22 @@ impl PeopleSim {
         let p = self.pax(i).unwrap().clone();
         if p.ticket == TICKET_STAMP {
             if p.sub == 1 && p.timer < 0.5 {
-                // the validator stamps
-                self.stamped.push((bn.id, p.stamper));
+                // the validator stamps; now and then it rejects a valid ticket and they try
+                // again after a look at it, and after a second rejection they go on, the
+                // ticket shown to the driver (#1435)
+                let chance = self.stamp_reject * if p.scan_fails == 0 { 1.0 } else { 0.2 };
+                let rejected = chance > 0.0 && scan_roll(i, p.scan_fails, self.time) < chance;
+                self.stamped.push((bn.id, p.stamper, !rejected));
                 let pp = self.pax_mut(i).unwrap();
-                pp.sub = 2;
-                pp.reach = false;
+                pp.scan_fails += rejected as u8;
+                if rejected && pp.scan_fails < 2 {
+                    pp.timer = 2.0;
+                } else {
+                    pp.sub = 2;
+                    pp.reach = false;
+                    // (the count belongs to this boarding: the next ticket starts afresh)
+                    pp.scan_fails = 0;
+                }
             } else if p.sub == 2 && p.timer <= 0.0 {
                 self.route_to_place(i, bn);
                 let pp = self.pax_mut(i).unwrap();
@@ -1311,3 +1335,11 @@ pub fn away_point(door: DVec3, out: DVec3, along: DVec3, id: u32) -> DVec3 {
 #[cfg(test)]
 #[path = "connection_tests.rs"]
 mod connection_tests;
+
+/// A number in [0, 1) for passenger `i`'s `tries`-th scan at `time` (#1435).
+fn scan_roll(i: usize, tries: u8, time: f64) -> f32 {
+    let mut h = ((i as u64) << 8 | tries as u64) ^ time.to_bits();
+    h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 31;
+    (h >> 40) as f32 / (1u64 << 24) as f32
+}

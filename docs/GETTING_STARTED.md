@@ -25,6 +25,7 @@ Get the newest stable version from **[openomsi.org/download](https://openomsi.or
 | macOS 11+ (Apple silicon / Intel) | `openOMSI-<version>-macos-arm64.dmg` (or `-x64.dmg`) |
 | Linux x64 / ARM64 | `openOMSI-<version>-linux-x64.zip` (or `-arm64.zip`) |
 | Android 8.0+ | `openOMSI-<version>-android-arm64.apk`, see [Android](ANDROID.md) |
+| iPhone and iPad, iOS / iPadOS 18.0+ | [App Store](https://apps.apple.com/app/id6846588736), see [iPhone, iPad and Mac](APPLE.md) |
 
 Windows and macOS also have a portable `.zip`. Each release lists the checksums of its files in
 `SHA256SUMS`.
@@ -61,6 +62,20 @@ driver). The launcher window needs **WebKitGTK 4.1**: `libwebkit2gtk-4.1-0` on D
 ### Phones, tablets and the Mac App
 
 Android: [Android](ANDROID.md). iPhone, iPad and the Apple app: [iPhone, iPad and Mac](APPLE.md).
+
+### Update and uninstall
+
+- **Update.** The launcher offers a new version at start and installs it when you agree
+  (or automatically, if you chose that under **Settings → General → Updates**). Running the newest
+  `-setup.exe` again works too: it replaces the program in place. Mods, settings, saves and logs
+  stay where they are.
+- **Uninstall on Windows.** Use **Settings → Apps → Installed apps → openOMSI → Uninstall**, or run
+  `uninstall.exe` in the install folder (`unins000.exe` in an Inno Setup install). It removes the
+  game and its shortcuts, but keeps `Mods` in the install folder and your data in
+  `%USERPROFILE%\.openomsi`, so reinstalling does not lose them.
+- **Uninstall on macOS.** Quit openOMSI and move `openOMSI.app` to the Trash. Your data in
+  `~/.openomsi` is kept.
+- **Portable `.zip`.** Delete its folder; copy out anything you want to keep first.
 
 ## First start
 

@@ -4,6 +4,7 @@
 //! the window does (its clock goes on, the settings count); the parameters left say what
 //! only one of them has (a pause, LAN players, plugins).
 
+pub(crate) use super::surroundings::{any_dusty_tyre, offscreen_spray_work};
 use super::*;
 use crate::view_sync::people::PeopleView;
 use crate::view_sync::traffic::TrafficView;
@@ -28,6 +29,7 @@ pub(crate) fn traffic_tick(
     player_rail: Option<(usize, bool)>,
 ) -> f64 {
     t.others = lan_outlines(remotes);
+    note_horns(&mut t.horns, player, remotes);
     t.others.extend(own_outlines(player, placed));
     t.other_blinkers = outline_indicators(remotes, player, placed);
     if !paused {
@@ -49,6 +51,15 @@ pub(crate) fn traffic_tick(
                 .is_some_and(|v| v > 0.5),
             dt,
         );
+        // (the cars it let go thank it with their hazards, #3437)
+        t.note_thanks(dt);
+        // (the lanes under the player's rear sections keep their lights asked, #3248)
+        t.player_tail = player
+            .map(|p| {
+                let rear = omsi_sim::ai_traffic::model::extents(&p.vehicle.ty, 12.0).1;
+                omsi_sim::ai_traffic::lights::tail_parts(&p.vehicle, rear)
+            })
+            .unwrap_or_default();
         // (the player's tram or train asks the lights on the rails ahead)
         t.player_rail = player.and_then(|p| {
             let r = p.rail.as_ref()?;
@@ -133,8 +144,10 @@ pub(crate) fn set_ai_environment(
         host.abs_humidity = w.temp.1;
         host.wind = crate::rain::weather_wind(w);
         host.street_cond = crate::weather_setup::street_condition(w, wetness);
+        host.snow_on_road = crate::weather_setup::snow_on_road(w);
+        host.standing_water = crate::weather_setup::standing_water(wetness);
     }
-    t.set_script_environment(host.system_values(), host.wind, host.street_cond);
+    t.set_script_environment(&host);
 }
 
 /// The AI's lights (and a bus's saloon lamps, which its scripts switch with them): on while
@@ -196,17 +209,34 @@ pub(crate) fn world_lamps(
     }
 }
 
-/// How many people the map wants about at this time of day (`time`, seconds), with the
-/// passengers setting (OMSI's `AIPassFactor`, in per cent), and how late the player's duty
-/// runs (the passengers waiting at its stops grow impatient).
+/// Today for the traffic (#2206): a public holiday (it drives as on a Sunday, day 8 of
+/// `extended_trafficdens.txt`) and school holidays, from the map's `Holidays.txt`.
+pub(crate) fn traffic_day(t: &mut traffic::Traffic, world: &World, clock: &omsi_sim::SimClock) {
+    let k = world.day_kind(clock);
+    t.holidays = (k.holiday, k.school_holiday);
+}
+
+/// How many people the map wants about at this time of day, with the passengers setting
+/// (OMSI's `AIPassFactor`, in per cent), and how late the player's duty runs (the
+/// passengers waiting at its stops grow impatient). A map's `extended_trafficdens.txt`
+/// (#2206) may give the passengers a curve by day of the week and holidays.
 pub(crate) fn humans_by_hour(
     h: &mut humans::Humans,
     world: &World,
-    time: f64,
+    clock: &omsi_sim::SimClock,
     pax_density: f32,
     duty: Option<&schedule::PlayerDuty>,
 ) {
-    h.density = world.global.passenger_density((time / 3600.0) as f32) * pax_density;
+    let time = clock.time;
+    let hour = (time / 3600.0) as f32;
+    let extended = world.extended_density().and_then(|e| {
+        let pax = e.passenger.as_ref()?;
+        let k = world.day_kind(clock);
+        let day = omsi_map::extended_dens::day_number(clock.weekday(), k.holiday);
+        pax.density(day, k.school_holiday, hour)
+    });
+    let by_hour = extended.unwrap_or_else(|| world.global.passenger_density(hour));
+    h.density = by_hour * pax_density;
     h.time_of_day = time;
     h.delay = duty.map(|d| d.delay(time)).unwrap_or(0.0);
 }
@@ -337,6 +367,29 @@ pub(crate) fn tick_humans(
     took
 }
 
+/// Keep all pedestrians in the current outside weather, including on the sim-thread path.
+pub(crate) fn set_human_clothing_conditions(
+    h: &mut humans::Humans,
+    world: &World,
+    clock: &omsi_sim::SimClock,
+    weather: Option<&omsi_content::weather::Weather>,
+) {
+    let (temp, rain) = weather.map_or((20.0, false), |weather| {
+        let (kind, rate) = omsi_weather::conditions::precip_of(weather);
+        (weather.temp.0, kind == 1 && rate > 0.0)
+    });
+    let season = world.global.season_kind(clock.day_of_year);
+    let winter = omsi_map::global::Season::folder(season)
+        .is_some_and(|folder| folder.eq_ignore_ascii_case("winter"));
+    // (the margin only once real conditions are known: the default before them is no reading)
+    let conditions = if h.clothing_known {
+        omsi_sim::human::ClothingConditions::after(h.clothing_conditions, temp, rain, winter)
+    } else {
+        omsi_sim::human::ClothingConditions::new(temp, rain, winter)
+    };
+    h.set_clothing_conditions(conditions);
+}
+
 /// What follows the people's step `started` then (here, or on the sim thread with
 /// `OMSI_SIM_THREAD`): the people who came and went drawn, the step closed, the validators'
 /// sound in the buses, and what the people want of the traffic (stops, boarding, doors).
@@ -360,7 +413,8 @@ pub(crate) fn humans_after_step(
     // validators used: the bus's `ev_Stamper` sound (every validator, as in OMSI 2) and
     // `ev_StamperN` for the one used, with the script triggers `PAX_Stamper_Used` and
     // `PAX_StamperN_Used`
-    for (bus, stamper) in h.take_stamped() {
+    // (#1435: a rejected scan has `ev_Stamper_Reject` and `PAX_Stamper(N)_Rejected` instead)
+    for (bus, stamper, ok) in h.take_stamped() {
         let vehicle = match bus {
             None => player.as_deref_mut().map(|p| &mut p.vehicle),
             Some(id) => traffic
@@ -369,11 +423,20 @@ pub(crate) fn humans_after_step(
                 .map(|c| &mut c.vehicle),
         };
         let Some(v) = vehicle else { continue };
-        v.host.fired_triggers.push("ev_Stamper".into());
-        v.trigger("PAX_Stamper_Used");
+        let (sound, done) = if ok {
+            ("", "Used")
+        } else {
+            ("_Reject", "Rejected")
+        };
+        v.host
+            .fired_triggers
+            .push(format!("ev_Stamper{sound}").into());
+        v.trigger(&format!("PAX_Stamper_{done}"));
         if let Some(k) = stamper {
-            v.host.fired_triggers.push(format!("ev_Stamper{k}").into());
-            v.trigger(&format!("PAX_Stamper{k}_Used"));
+            v.host
+                .fired_triggers
+                .push(format!("ev_Stamper{k}{sound}").into());
+            v.trigger(&format!("PAX_Stamper{k}_{done}"));
         }
     }
     for (bus, event) in h.take_sale_events() {
@@ -573,7 +636,9 @@ pub(crate) fn duty_step(
 /// The tyres' spray (see `puddles`): what every vehicle's tyres throw up from the water on
 /// the road, `wetness` as wet as the picture draws it, the air moving with `wind`. At a
 /// lower `quality` (`rain::quality`) only the player's bus throws spray (1), or none (0):
-/// what is in the air settles all the same.
+/// what is in the air settles all the same. `tyre_dust` off (the setting, or snow on the
+/// road) turns the optional dry-dirt dust off altogether, including under a roof and on the
+/// frames after the rain.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn throw_spray(
     spray: &mut puddles::Spray,
@@ -586,6 +651,7 @@ pub(crate) fn throw_spray(
     world: &World,
     wetness: f32,
     quality: u8,
+    tyre_dust: bool,
 ) {
     let mut vehicles: Vec<(u64, &omsi_sim::VehicleInstance)> = Vec::new();
     if let Some(p) = player.filter(|_| quality > 0) {
@@ -616,11 +682,24 @@ pub(crate) fn throw_spray(
         );
     }
     spray.frame(dt, &vehicles, eye, wind, &|x, y, z| {
-        // (none under a bridge or a canopy: Enhanced draws the road dry there)
         if world.roofed_at(x, y, z) {
-            return puddles::Water::default();
+            return puddles::Water {
+                // (a roofed tyre can shed dust in the rain only when dust is enabled)
+                dust: if tyre_dust {
+                    puddles::dry_dust_of(world.surface_under(DVec3::new(x, y, z)), 0.0)
+                } else {
+                    0.0
+                },
+                ..Default::default()
+            };
         }
-        puddles::water_at(x, y, world.wet_road_at(x, y, wetness))
+        let mut w = puddles::water_at(x, y, world.wet_road_at(x, y, wetness));
+        // (only a dry surface can throw dust, so a wet frame needs no lookup, and a
+        // disabled setting leaves the water untouched even after the rain)
+        if tyre_dust && wetness < 0.15 {
+            w.dust = puddles::dry_dust_of(world.surface_under(DVec3::new(x, y, z)), wetness);
+        }
+        w
     });
 }
 
@@ -644,8 +723,9 @@ pub(crate) fn light_vehicles<'a>(
 
 /// The lighting a picture is drawn with: the weather's (`cloud_drift`, the roads' `wetness`;
 /// `OMSI_WETNESS` in its place), dressed for the bus the camera may be in (`inside`) and the
-/// player's (`driven`: the wind on its glass, `condensation` on it). `animation_time`: the
-/// simulation's seconds the renderer animates the scene by (the rain on the glass).
+/// player's (`driven`: the wind on its glass, `cabin_air`'s condensation and frost on it).
+/// `animation_time` is the simulation's seconds the renderer animates the scene by (the rain
+/// on the glass).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn picture_lighting(
     daylight: &omsi_sim::Daylight,
@@ -656,7 +736,7 @@ pub(crate) fn picture_lighting(
     world: Option<&World>,
     inside: Option<&omsi_sim::VehicleInstance>,
     driven: Option<&omsi_sim::VehicleInstance>,
-    condensation: [f32; 4],
+    cabin_air: &omsi_weather::condensation::CabinAir,
     settings: &crate::settings::Settings,
     animation_time: f32,
     sky: &crate::weather_setup::SkyState,
@@ -671,7 +751,7 @@ pub(crate) fn picture_lighting(
             cloud_drift,
             wetness,
             snow_cover,
-            settings.shadows,
+            settings.shadows && !settings.light(),
             settings.brightness,
             sky,
         ),
@@ -683,7 +763,9 @@ pub(crate) fn picture_lighting(
         lighting.cloud_density = 0.0;
         lighting.cloud_layer = None;
     }
-    lighting.wetness = omsi_cfg::flags::OMSI_WETNESS.parse().unwrap_or(wetness);
+    lighting.wetness = omsi_weather::conditions::drawn_wetness(
+        omsi_cfg::flags::OMSI_WETNESS.parse().unwrap_or(wetness),
+    );
     dress_lighting(&mut lighting, world, inside, settings);
     // (the air the glass meets: the bus's own speed against the weather's wind)
     lighting.glass_wind = driven
@@ -691,7 +773,16 @@ pub(crate) fn picture_lighting(
         .unwrap_or_default()
         - weather.map(crate::rain::weather_wind).unwrap_or_default();
     lighting.animation_time = Some(animation_time);
-    lighting.condensation = condensation;
+    lighting.condensation = cabin_air.appearance();
+    // (the cabin's air against the street's cold decides how much ice grows on the panes;
+    // the defroster's reach is how far up the windscreen it has cleared)
+    let outside = weather.map_or(cabin_air.temp, |w| w.temp.0);
+    lighting.glass_frost = if settings.window_frost {
+        omsi_weather::condensation::frost(cabin_air, outside)
+    } else {
+        0.0
+    };
+    lighting.glass_defrost = omsi_weather::condensation::defrost(cabin_air);
     lighting.cabin_light = inside.map(|v| v.interior_light()).unwrap_or(0.0);
     // an LED panel's dots burn this much above their own colour (16 levels,
     // see `Settings::led_glow`); the panel's picture and its mask are held at
@@ -725,18 +816,14 @@ pub(crate) fn dress_lighting(
     settings: &crate::settings::Settings,
 ) {
     // (the box is in the model frame: a body a negative [boogies] turns round has it the
-    // other way round on its path)
-    lighting.inside = inside.and_then(|v| {
-        v.ty.def
-            .bounding_box
-            .map(|bb| (v.position, v.body_heading(), bb))
-    });
-    lighting.inside_rotation = inside
-        .filter(|v| v.ty.def.bounding_box.is_some())
-        .map(|v| v.body_rotation());
-    lighting.pane_tilt = inside
-        .filter(|v| v.ty.def.bounding_box.is_some())
-        .map_or([0.0, 1.0, 0.0, 1.0], pane_tilt);
+    // other way round on its path. Without a `[boundingbox]`, the model's box: the 71-623
+    // tram declares none, and with no box at all its classic headlight lit its own front, #4559)
+    // (taken once: without a `[boundingbox]` it is folded from every mesh's box)
+    let boxed = inside.and_then(|v| v.ty.body_box().map(|bb| (v, bb)));
+    lighting.inside_glass = inside.and_then(|v| v.glazed_box());
+    lighting.inside = boxed.map(|(v, bb)| (v.position, v.body_heading(), bb));
+    lighting.inside_rotation = boxed.map(|(v, _)| v.body_rotation());
+    lighting.pane_tilt = boxed.map_or([0.0, 1.0, 0.0, 1.0], |(v, _)| pane_tilt(v));
     let puddle_surface = lighting
         .inside
         .and_then(|(o, _, _)| world.and_then(|w| w.puddle_surface(o)));
@@ -745,15 +832,27 @@ pub(crate) fn dress_lighting(
     lighting.puddle_parts = inside
         .into_iter()
         .flat_map(|v| &v.trailers)
-        .filter_map(|t| t.ty.def.bounding_box.map(|bb| (t.position, t.heading, bb)))
+        .filter_map(|t| {
+            // (a part coupled the other way round stands turned about its own origin, as in
+            // `omsi_scene::rain::vehicle_boxes`: the model's box is off its middle)
+            let heading = if t.reversed {
+                t.heading + 180.0
+            } else {
+                t.heading
+            };
+            t.ty.body_box().map(|bb| (t.position, heading, bb))
+        })
         .take(3)
         .collect();
     lighting.detail = settings.detail_textures;
+    lighting.ground_bump = settings.ground_bump;
     lighting.windy_trees = settings.windy_trees();
+    lighting.stars_twinkle = settings.stars_twinkle;
     if !settings.rain_lights {
         lighting.rain_lights = 0.0;
     }
     lighting.night_brightness = settings.night_brightness;
+    lighting.brightness = settings.brightness;
     lighting.reflection_strength = settings.reflections;
     lighting.road_glare = settings.road_glare;
     lighting.puddles = match settings.puddles.as_str() {
@@ -783,10 +882,13 @@ pub(crate) fn mirror_hud_sync(
     world: &World,
     p: &Player,
     mode: u8,
+    blinkers: bool,
 ) {
     hud.set_aspects(&world.mirror_aspect.lock());
     hud.set_glass(&world.mirror_glass.lock());
     hud.sync(p, mode);
+    // (with `mirror_hud_blinkers` only the panels of the side flashing, #3292)
+    hud.follow_blinkers(blinkers.then(|| omsi_lan::game::indicator(&p.vehicle)));
 }
 
 /// The mirror panels over the picture, in the interface's `viewport` (see
@@ -842,3 +944,25 @@ fn switch_rules(
 #[cfg(test)]
 #[path = "steps_tests.rs"]
 mod tests;
+
+/// The horns of the player's bus and of the LAN players' buses into the one stream the
+/// waiting people and the double-parked cars answer (`HornEvents`).
+fn note_horns(
+    h: &mut omsi_sim::horn_events::HornEvents,
+    player: Option<&Player>,
+    remotes: &lan::LanGame,
+) {
+    use omsi_sim::horn_events::{HornEvents, HornPress};
+    let press = |key, v: &omsi_sim::VehicleInstance| HornPress {
+        key,
+        position: v.position,
+        heading: v.heading,
+        bounding_box: HornPress::outline(v.ty.def.bounding_box),
+    };
+    if let Some(p) = player {
+        h.note_count(p.vehicle.host.honks, press(p.uid, &p.vehicle));
+    }
+    for (id, r) in &remotes.remotes {
+        h.note_sounding(r.horn_on(), press(HornEvents::remote_key(*id), r.vehicle()));
+    }
+}

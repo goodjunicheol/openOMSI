@@ -14,82 +14,12 @@ impl World {
         src: &HashMap<(i32, i32), Arc<StagedTile>>,
     ) -> HashMap<usize, Arc<Vec<MeshData>>> {
         let mut out: HashMap<usize, Arc<Vec<MeshData>>> = HashMap::new();
-        let plates: Vec<(usize, Pose, &MeshData)> = st
-            .objects
-            .iter()
-            .enumerate()
-            .filter_map(|(i, o)| {
-                Some((
-                    i,
-                    Self::provisional_pose(st, o, src)?,
-                    o.ot.deform.as_ref()?,
-                ))
-            })
-            .collect();
-        if plates.is_empty() {
-            return out;
-        }
-        for (oi, Pose { pos, rot: _ }, base) in plates {
-            let ot = &st.objects[oi].ot;
-            // Wherever the map puts the plate - a bridge deck twenty metres over the river
-            // under it, a dead junction record buried in a field - it is draped by its own
-            // field: Omsi.exe lays the meshes onto it in the object's frame as it loads the
-            // type (0x7c5934), and the ground under a placement plays no part (nor is it
-            // pressed onto the field, see `final_ground`). Left flat more than 12 m from the
-            // ground, London Bridge's deck met neither of its roads (#961).
-            // The Juliusturm junction's field is a 3.5 % plane, -0.62 m under its west
-            // arm and +0.76 m under its east one: adding these offsets to the plate's
-            // 35.53 m base puts its arms at the arriving roads' 34.91 and 36.29 m.
-            // Deforming the plate to the terrain and nearby roads instead of its own
-            // field previously made it sag into a trough with a 0.8 m wall at one end.
-            // Only vertices covered by the object's height field are displaced. A
-            // vertical ray missing the field leaves the authored height unchanged;
-            // extending corner heights beyond it lifts otherwise level road entrances.
-            let mut meshes = Vec::with_capacity(ot.meshes.len());
-            let mut moved = 0usize;
-            let mut biggest = 0f32;
-            for (mesh, _, _) in &ot.meshes {
-                let mut m = mesh.clone();
-                for v in m.positions.iter_mut() {
-                    let Some(d) = field_height(base, v.x, v.y) else {
-                        continue;
-                    };
-                    if d.abs() > 0.001 {
-                        v.z += d;
-                        moved += 1;
-                        biggest = biggest.max(d.abs());
-                    }
-                }
-                // (the normals of the draped mesh, as Omsi.exe makes them after draping)
-                omsi_geometry::compute_normals_d3d(&mut m);
-                meshes.push(m);
+        for (i, o) in st.objects.iter().enumerate() {
+            if Self::provisional_pose(st, o, src).is_none() {
+                continue;
             }
-            if biggest > 1.0 && omsi_cfg::flags::OMSI_DEBUG_WARP.is_set() {
-                let (lo, hi) = base
-                    .positions
-                    .iter()
-                    .fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p.z), a.1.max(p.z)));
-                log::info!(
-                    "crossing {} at ({:.1}, {:.1}, {:.1}) moved up to {biggest:.2} m (field {lo:.2}..{hi:.2}, {} points)",
-                    ot.sco.path.display(),
-                    pos.x,
-                    pos.y,
-                    pos.z,
-                    base.positions.len()
-                );
-            }
-            if moved > 0 {
-                log::debug!(
-                    "crossing {} at ({:.0}, {:.0}) raised by its height field",
-                    ot.sco
-                        .path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy(),
-                    pos.x,
-                    pos.y
-                );
-                out.insert(oi, Arc::new(meshes));
+            if let Some(meshes) = o.ot.deformed_meshes() {
+                out.insert(i, meshes);
             }
         }
         out
@@ -288,6 +218,8 @@ impl World {
         let index = self.index();
         // where the tile's objects stand, published with the tile's (`WorldData::objects`)
         let mut placed_at: Vec<(i64, omsi_sim::world_data::Place)> = Vec::new();
+        // the tile's stop signs (#1941, `omsi_sim::traffic::mark_stop_signs`)
+        let mut stop_signs: Vec<(DVec3, f64)> = Vec::new();
         for (oi, (o, fp)) in st.objects.iter().zip(res.poses.iter()).enumerate() {
             let Some(Pose { pos, rot: xf }) = *fp else {
                 continue;
@@ -332,6 +264,9 @@ impl World {
             // stop put on a road is found by its id)
             if o.map_object || o.instance == 0 {
                 placed_at.push((o.id, (pos, [heading, 0.0, 0.0])));
+            }
+            if first_load && omsi_sim::traffic::is_stop_sign(&ot.sco.path.to_string_lossy()) {
+                stop_signs.push((pos, heading));
             }
             if o.parked && !held {
                 state.parked_count += 1;
@@ -469,12 +404,7 @@ impl World {
                     .lock()
                     .entry(key)
                     .or_default()
-                    .push(ParticleObject {
-                        map_id: o.id,
-                        pos,
-                        rot: xf,
-                        set,
-                    });
+                    .push(ParticleObject::new(o.id, pos, xf, set));
                 // (its emitters read the variables of the scripted object of the same id)
                 self.scripted
                     .lock()
@@ -565,6 +495,7 @@ impl World {
         self.data
             .update(|d| Arc::make_mut(&mut d.objects).place(key, placed_at));
         if first_load {
+            omsi_sim::traffic::mark_stop_signs(&mut lanes, &stop_signs);
             // (together: see `TrafficArrival::Tile`)
             self.traffic_inbox
                 .push(omsi_sim::world_data::TrafficArrival::Tile {
@@ -853,8 +784,6 @@ impl World {
                 self.light_maps.lock().remove(&key);
             }
         }
-        self.light_maps_generation
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The lamps' light takes the colour the map's light map gives the ground there: OMSI
         // lights the ground from that map only, and a map's author paints the sodium lamps'
         // orange into it, while the lamp objects' own [maplight] is often a generic white.
@@ -1568,6 +1497,7 @@ mod embedded_light_tests {
             camera: Default::default(),
             collision_shape: Default::default(),
             embedded_lights: Default::default(),
+            crossing_meshes: Default::default(),
         }
     }
 
@@ -1855,6 +1785,7 @@ mod hidden_script_tests {
             camera: Default::default(),
             collision_shape: Default::default(),
             embedded_lights: Default::default(),
+            crossing_meshes: Default::default(),
         })
     }
 
@@ -1966,6 +1897,7 @@ mod script_lamp_tests {
             camera: Default::default(),
             collision_shape: Default::default(),
             embedded_lights: Default::default(),
+            crossing_meshes: Default::default(),
         }
     }
 

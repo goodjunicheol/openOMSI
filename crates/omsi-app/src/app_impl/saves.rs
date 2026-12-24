@@ -8,6 +8,7 @@ impl App {
     /// and the frames the loop still runs before it stops count no more time).
     pub(crate) fn finish_session(&mut self) {
         crate::game_lists::flush_settings(true);
+        self.write_session_log(true);
         self.exiting = true;
         // Free-drive diagnostics also need the GPU summary when the player quits
         // normally. The existing timed-run report alone required --exit-after.
@@ -165,6 +166,7 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
+        let journey = self.session.journey.as_ref().map(|j| j.saved_text());
         let spawned = std::thread::Builder::new()
             .name("autosave".into())
             .spawn(move || {
@@ -173,6 +175,7 @@ impl App {
                 match sit.save(&out) {
                     Ok(()) => {
                         crate::situation::write_script_textures(&out, &textures);
+                        crate::journey::save_beside(&out, journey.as_deref());
                         log::info!("saved the last situation {}", out.display());
                     }
                     Err(e) => log::warn!("saving {}: {e}", out.display()),
@@ -212,6 +215,8 @@ impl App {
         );
         match sit.save(&out) {
             Ok(()) => {
+                let journey = self.session.journey.as_ref().map(|j| j.saved_text());
+                crate::journey::save_beside(&out, journey.as_deref());
                 match self.player.as_ref() {
                     Some(p) => crate::situation::save_script_textures(&out, &p.vehicle),
                     None => {
@@ -341,6 +346,8 @@ impl App {
             Path::new("Situations").join("quicksave.osn").as_path(),
         ) {
             Ok(out) => {
+                let journey = self.session.journey.as_ref().map(|j| j.saved_text());
+                crate::journey::save_beside(&out, journey.as_deref());
                 match self.player.as_ref() {
                     Some(p) => crate::situation::save_script_textures(&out, &p.vehicle),
                     None => {
@@ -400,8 +407,13 @@ impl App {
             .map(|d| d.join(SAVES))
             .unwrap_or_default();
         let fallback = crate::startup::save_fallback_dir().map(|f| f.join(&rel_dir));
-        // (only one of this map's own slots is ever written over)
-        let over = over.and_then(|f| self.save_slots().into_iter().find(|s| s.file == f));
+        // (only one of this map's own slots is ever written over, never an original OMSI 2
+        // save, which is listed to load only)
+        let over = over.and_then(|f| {
+            self.save_slots()
+                .into_iter()
+                .find(|s| s.file == f && s.editable)
+        });
         let Some((n, out, named)) = slot_target(&dir, fallback.as_deref(), over, typed) else {
             return;
         };
@@ -453,6 +465,8 @@ impl App {
         );
         match save_or_fallback(&sit, &out, rel.as_path()) {
             Ok(out) => {
+                let journey = self.session.journey.as_ref().map(|j| j.saved_text());
+                crate::journey::save_beside(&out, journey.as_deref());
                 match self.player.as_ref() {
                     Some(p) => crate::situation::save_script_textures(&out, &p.vehicle),
                     None => {

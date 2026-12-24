@@ -310,6 +310,8 @@ fn check_rain_eye(
         exclude_texture: None,
         projection: Some(projection),
         second_eye,
+        main_view: false,
+        cull_candidates: None,
     };
     let mut frame = s
         .renderer
@@ -334,8 +336,13 @@ fn check_rain_eye(
         .renderer
         .device
         .create_command_encoder(&Default::default());
+    let mut timers = PassTimers {
+        view: 0,
+        set: None,
+        timed: Vec::new(),
+    };
     s.renderer
-        .encode_rain_film(&mut encoder, &s.scene, &frame, &plan.rain_batches, false);
+        .encode_rain_film(&mut encoder, &s.scene, &frame, &plan, false, &mut timers);
     s.renderer.queue.submit([encoder.finish()]);
     s.renderer
         .device

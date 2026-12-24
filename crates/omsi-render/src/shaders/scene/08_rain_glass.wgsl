@@ -1,3 +1,15 @@
+// Four values of 16 bits for little more than the price of `rain_hash`'s first.
+fn rain_hash4(p: vec2<f32>) -> vec4<f32> {
+    let cell = bitcast<vec2<u32>>(vec2<i32>(floor(p)));
+    var a = cell.x * 0x9e3779b9u ^ cell.y * 0x85ebca6bu;
+    a = (a ^ (a >> 16u)) * 0x7feb352du;
+    a = (a ^ (a >> 15u)) * 0x846ca68bu;
+    a = a ^ (a >> 16u);
+    var b = (a ^ 0x68bc21ebu) * 0x7feb352du;
+    b = b ^ (b >> 15u);
+    return vec4<f32>(vec4<u32>(a & 0xffffu, a >> 16u, b & 0xffffu, b >> 16u)) * (1.0 / 65536.0);
+}
+
 fn rain_hash(p: vec2<f32>) -> vec2<f32> {
     // Integer mixing keeps neighbouring cells independent without the precision loss and
     // repeated sine evaluations of a floating-point hash.
@@ -119,17 +131,26 @@ fn pane_to_world(b: PaneBase, t: vec3<f32>) -> vec3<f32> {
 // The pane laid flat along two of the vehicle's axes (`axis`: 0 across and up, the
 // windscreen and the rear window; 1 along and up, the side windows; 2 the plan, a roof
 // light): where the pixel is (m: x across, y down), how an offset there is taken back onto
-// the glass (`m`: metres along `side_w` and `down_w`, the glass's own across and down in
-// the world), and the projection's screen derivatives (for the wiper's ridge).
+// the glass (`pane_m`: metres along `side_w` and `down_w`, the glass's own across and down in
+// the world; its two columns here, not a matrix: naga writes a matrix of two rows into a
+// struct on Direct3D 12 through a function that takes the struct by value, so it stayed zero
+// and every drop was a flat disc nobody could see, #4924), and the projection's screen
+// derivatives (for the wiper's ridge).
 struct PaneProj {
     q: vec2<f32>,
-    m: mat2x2<f32>,
+    m0: vec2<f32>,
+    m1: vec2<f32>,
     side_w: vec3<f32>,
     down_w: vec3<f32>,
     dqx: vec2<f32>,
     dqy: vec2<f32>,
     steep: bool,
 };
+
+// `PaneProj`'s two columns as the matrix they are.
+fn pane_m(p: PaneProj) -> mat2x2<f32> {
+    return mat2x2<f32>(p.m0, p.m1);
+}
 
 fn pane_proj(b: PaneBase, axis: i32) -> PaneProj {
     var p: PaneProj;
@@ -158,7 +179,8 @@ fn pane_proj(b: PaneBase, axis: i32) -> PaneProj {
     dl = select(normalize(t2), dl / max(length(dl), 1e-6), dot(dl, dl) > 0.02 && p.steep);
     var sl = t1 - dl * dot(t1, dl);
     sl = sl / max(length(sl), 1e-6);
-    p.m = mat2x2<f32>(vec2<f32>(dot(t1, sl), dot(t1, dl)), vec2<f32>(dot(t2, sl), dot(t2, dl)));
+    p.m0 = vec2<f32>(dot(t1, sl), dot(t1, dl));
+    p.m1 = vec2<f32>(dot(t2, sl), dot(t2, dl));
     // the same two ways in the world, square to the normal on the rain's side
     var sw = pane_to_world(b, sl);
     sw = sw - b.out * dot(sw, b.out);
@@ -245,12 +267,15 @@ fn glass_bead(a: ptr<function, DropAcc>, p: PaneProj, layer: f32, cell: f32, occ
     let turn = 0.61 + layer * 1.37;
     let g2 = rain_turn(p.q, turn) / cell + vec2<f32>(layer * 17.3, layer * 5.1);
     let c = floor(g2);
+    if (occ <= 0.0) {
+        return;
+    }
     let timing = rain_hash(c + vec2<f32>(3.7, 9.2 + layer));
     let life = (9.0 + layer * 4.0) * (1.0 + timing.y);
     let cycle = t / life + timing.x;
     let ph = fract(cycle);
     let arrival = c + floor(cycle) * vec2<f32>(17.0, 43.0);
-    let h = rain_hash(arrival);
+    let h = rain_hash4(arrival);
     // (a share of cells rising with the wetness: a drop fades in over a small rise of it)
     let shown = clamp((occ - h.x) * 20.0, 0.0, 1.0) * smoothstep(0.0, 0.03, ph) * (1.0 - smoothstep(0.9, 1.0, ph)) * (1.0 - fine);
     if (shown <= 0.0) {
@@ -264,12 +289,12 @@ fn glass_bead(a: ptr<function, DropAcc>, p: PaneProj, layer: f32, cell: f32, occ
     // than in the projection - and the same place whatever its size: the size follows the
     // wetness, which changes across the glass)
     let room = min(r0 * 3.0 / cell, 0.45);
-    let centre = c + vec2<f32>(room) + rain_hash(arrival + 9.1) * (1.0 - 2.0 * room);
+    let centre = c + vec2<f32>(room) + h.zw * (1.0 - 2.0 * room);
     let dq = rain_turn((g2 - centre) * cell, -turn);
     if (length(dq) > radius * 1.3) {
         return;
     }
-    var d = p.m * dq;
+    var d = pane_m(p) * dq;
     // No drop is a circle: its rim wanders where the glass held it as it spread, and its
     // weight draws it a little fuller below than above.
     let h3 = rain_hash(arrival + 23.9);
@@ -378,7 +403,7 @@ fn glass_runners(a: ptr<function, DropAcc>, qr: vec2<f32>, mr: mat2x2<f32>, seed
 }
 
 // The drops on one projection of the pane (`w` its share, see `glass_water`).
-fn glass_drops(a: ptr<function, DropAcc>, b: PaneBase, p: PaneProj, w: f32, wet: f32, heavy: f32, bank: f32, size: f32, world: vec3<f32>, t: f32) {
+fn glass_drops(a: ptr<function, DropAcc>, b: PaneBase, p: PaneProj, w: f32, wet: f32, heavy: f32, bank: f32, size: f32, world: vec3<f32>, t: f32, hatch: bool) {
     // --- the airstream: a drop's drag grows with the speed squared, and at some 40 km/h it
     // matches its weight. Along the glass the air drives the water back; where it meets the
     // glass head on (the windscreen) it parts, up and out. The runners go where weight and
@@ -393,7 +418,15 @@ fn glass_drops(a: ptr<function, DropAcc>, b: PaneBase, p: PaneProj, w: f32, wet:
         blow = clamp(v2 / 130.0, 0.0, 3.0);
         flow = flow + aw / max(sqrt(v2), 1e-4) * blow;
     }
-    if (p.steep) {
+    // A roof hatch's glass (`Rain_Roofhatch_Norm_Wetness`, #3490): no runner goes down it by
+    // its weight, so at a standstill its drops sit still; the airstream of the bus's own
+    // speed alone sends them running back over it, more of them the faster it goes.
+    var air_only = 1.0;
+    if (hatch) {
+        flow = flow - vec2<f32>(0.0, 1.0);
+        air_only = smoothstep(0.1, 0.6, blow);
+    }
+    if ((p.steep || hatch) && air_only > 0.0) {
         // The runners' lanes are laid along the way the water runs, in sixteenths of a turn
         // (turned freely, a degree moved every lane a metre off by its width). Between two
         // such ways the two lattices cross-fade, so a change of speed fades the runners
@@ -404,13 +437,13 @@ fn glass_drops(a: ptr<function, DropAcc>, b: PaneBase, p: PaneProj, w: f32, wet:
         let f0 = floor(fa);
         let fw = smoothstep(0.35, 0.65, fa - f0);
         for (var k = 0; k < 2; k = k + 1) {
-            let wk = select(1.0 - fw, fw, k == 1) * w;
+            let wk = select(1.0 - fw, fw, k == 1) * w * air_only;
             if (wk < 0.01) {
                 continue;
             }
             let ang = (f0 + f32(k)) * fstep;
             let cs = vec2<f32>(cos(ang), sin(ang));
-            let mr = p.m * mat2x2<f32>(vec2<f32>(cs.x, -cs.y), vec2<f32>(cs.y, cs.x));
+            let mr = pane_m(p) * mat2x2<f32>(vec2<f32>(cs.x, -cs.y), vec2<f32>(cs.y, cs.x));
             glass_runners(a, rain_turn(p.q, ang), mr, f0 + f32(k), wet * wk, heavy, blow, size, t, b.px_area);
         }
     }
@@ -420,32 +453,22 @@ fn glass_drops(a: ptr<function, DropAcc>, b: PaneBase, p: PaneProj, w: f32, wet:
     // all fewer in the runners' fresh
     // tracks and under the bank
     let room = (1.0 - (*a).track) * (1.0 - bank) * w;
-    for (var layer = 0; layer < 4; layer = layer + 1) {
-        let fl = f32(layer);
-        var cell = 0.0068;
-        var r0 = 0.001;
-        var occ = 0.85 * smoothstep(0.02, 0.25, wet);
-        if (layer == 1) {
-            cell = 0.0108;
-            r0 = 0.0016;
-            occ = 0.75 * smoothstep(0.05, 0.4, wet);
-        } else if (layer == 2) {
-            cell = 0.016;
-            r0 = 0.0024;
-            occ = 0.6 * smoothstep(0.15, 0.6, wet);
-        } else if (layer == 3) {
-            cell = 0.023;
-            r0 = 0.0034;
-            occ = 0.4 * smoothstep(0.35, 0.9, wet);
-        }
-        glass_bead(a, p, fl, cell, occ * room, r0, size, t, b.px_area);
-    }
+    // (written out: in a loop the drivers work out each layer's constant turn at every pixel)
+    glass_bead(a, p, 0.0, 0.0068, 0.85 * smoothstep(0.02, 0.25, wet) * room, 0.001, size, t, b.px_area);
+    glass_bead(a, p, 1.0, 0.0108, 0.75 * smoothstep(0.05, 0.4, wet) * room, 0.0016, size, t, b.px_area);
+    glass_bead(a, p, 2.0, 0.016, 0.6 * smoothstep(0.15, 0.6, wet) * room, 0.0024, size, t, b.px_area);
+    glass_bead(a, p, 3.0, 0.023, 0.4 * smoothstep(0.35, 0.9, wet) * room, 0.0034, size, t, b.px_area);
+}
+
+// The material is a roof hatch's rain film (`MaterialExtra::roof_hatch`: `sway.w` -1, #3490).
+fn roof_hatch() -> bool {
+    return material.sway.x < 0.5 && abs(material.sway.w + 1.0) < 0.5;
 }
 
 // The rain on a pane at a pixel (see the head of this file). `water` is the pane's
 // wetness (0..1; below 0 a blade has just wiped it, above 1 the bank a blade pushed),
 // `t` the animation clock, `outside_in` true for the eye in the bus.
-fn glass_water(world: vec3<f32>, local: vec3<f32>, n: vec3<f32>, water: f32, t: f32, outside_in: bool) -> GlassWater {
+fn glass_water(world: vec3<f32>, local: vec3<f32>, n: vec3<f32>, water: f32, t: f32, outside_in: bool, hatch: bool) -> GlassWater {
     let b = pane_base(world, local, n, outside_in);
     let wdx = dpdx(water);
     let wdy = dpdy(water);
@@ -510,12 +533,12 @@ fn glass_water(world: vec3<f32>, local: vec3<f32>, n: vec3<f32>, water: f32, t: 
         acc.size_px = 8.0;
     }
     let w_main = select(select(1.0 - w_front, w_front, main_axis == 0), 1.0, roof);
-    glass_drops(&acc, b, p, w_main, wet, heavy, bank, size, world, t);
+    glass_drops(&acc, b, p, w_main, wet, heavy, bank, size, world, t, hatch);
     var side_w = p.side_w;
     var down_w = p.down_w;
     if (w_main < 0.99) {
         let p2 = pane_proj(b, 1 - main_axis);
-        glass_drops(&acc, b, p2, 1.0 - w_main, wet, heavy, bank, size, world, t);
+        glass_drops(&acc, b, p2, 1.0 - w_main, wet, heavy, bank, size, world, t, hatch);
     }
     // --- the mist: droplets of a millimetre and less, too many to draw one by one far off
     var grain = 0.0;
@@ -668,17 +691,66 @@ fn glass_snow_with(in: FsIn, cover: f32, defrost: f32, fz: f32) -> vec4<f32> {
     return vec4<f32>(col, alpha);
 }
 
+// The frost on a cold bus's pane, on the same film slots as the drops (`camera.glass`: how
+// much, and how far the defroster has cleared the windscreen). It grows from the frame and
+// the bottom of the glass into a patchy white sheet; the cabin's air decides how much there
+// is, so a warm bus or a dry winter's day keeps clear glass. Laid out in the metric pane
+// frame like the drops and the settled snow, it stays put as the body rolls or a door opens.
+fn glass_frost_at(in: FsIn) -> f32 {
+    let amount = camera.glass.x;
+    // The uniform amount may gate the derivatives; the pane test must come after them,
+    // or derivatives inside that varying branch would be undefined round the box's edge.
+    if (amount <= 0.001) {
+        return 0.0;
+    }
+    let b = pane_base_d(in.world, in.local, in.normal, true, dpdx(in.world), dpdy(in.world), dpdx(in.local), dpdy(in.local));
+    if (!b.ok || inside_vehicle(camera.cam_pos.xyz) * near_player_vehicle(in.world) < 0.5) {
+        return 0.0;
+    }
+    let an = abs(b.nl);
+    let roof = an.z > max(an.x, an.y) * 2.0;
+    let axis = select(select(1, 0, an.y >= an.x), 2, roof);
+    let q = pane_proj(b, axis).q;
+    let level = clamp((in.world.z - camera.inside_a.z - camera.inside_c.z) / max(camera.inside_b.w, 0.1), -1.0, 1.0);
+    let low = 1.0 - (level * 0.5 + 0.5);
+    let frost_patch = snow_noise(q * 9.0 + vec2<f32>(3.0, 11.0)) * 0.65
+        + snow_noise(q * 34.0 + vec2<f32>(17.0, 5.0)) * 0.35;
+    let grain = snow_noise(q * 260.0);
+    let grow = smoothstep(0.15, 0.85, amount);
+    let front = 1.0 - grow * 1.15;
+    let potential = 0.4 * frost_patch + 0.25 * low + 0.35 * grain;
+    var cover = smoothstep(front - 0.17, front + 0.17, potential) * (0.55 + 0.45 * amount);
+    // The windscreen's defroster melts the ice from the bottom up, as it does its water film.
+    let ahead = select(smoothstep(-0.12, 0.12, an.y - an.x), 0.0, roof) * select(0.0, 1.0, material.wipe_bounds.z != 0.0);
+    if (ahead > 0.0 && camera.glass.y > 0.001) {
+        let reach = clamp(camera.glass.y / 0.85, 0.0, 1.0) * 2.0 - 1.0;
+        cover = cover * (1.0 - ahead * (1.0 - smoothstep(reach - 0.12, reach + 0.12, level)));
+    }
+    return clamp(cover * amount, 0.0, 1.0);
+}
+
+// The pale blue-white of ice on glass: bluer while it is thin, nearly white where it closes
+// over the pane.
+fn glass_frost_color(amount: f32) -> vec3<f32> {
+    return mix(vec3<f32>(0.68, 0.76, 0.86), vec3<f32>(0.95, 0.98, 1.0), amount);
+}
+
 // The rain on a pane that has no film of its own to carry it (`glass_film`): the windows of
 // the traffic's cars and buses, seen from the street. OMSI gives only some buses a rain film,
 // and only the player's own wets it, so every other window stayed dry and clear in a downpour.
 // The same drops and runners (`glass_water`), as wet as the roads (`camera.shadow.w`); none
 // on the player's own bus, whose films carry its rain.
 fn pane_rain(world: vec3<f32>, local: vec3<f32>, n: vec3<f32>) -> GlassWater {
-    let wet = clamp(camera.shadow.w * 1.3, 0.0, 1.0);
+    // (none under a snow cover, as the bodies' drops: `camera.ambient.w`, Enhanced's
+    // `enh.weather.y`; a uniform test, so the whole draw leaves `glass_water` out)
+    let wet = clamp(camera.shadow.w * 1.3, 0.0, 1.0) * (1.0 - clamp(camera.ambient.w, 0.0, 1.0));
+    if (DRY || !WEATHER_GLASS || wet <= 0.01) {
+        return GlassWater(vec3<f32>(0.0, 0.0, 1.0), 0.0, vec3<f32>(0.0, 0.0, 1.0), 0.0, 0.0, 0.0, 0.0);
+    }
     let own = near_player_vehicle(world) > 0.5;
     let far = distance(world, camera.cam_pos.xyz) > 80.0;
     let w = select(wet, 0.0, own || far);
-    return glass_water(world, local, n, w, camera.post.y, false);
+    return glass_water(world, local, n, w, camera.post.y, false, false);
 }
 
 // The pane's colour `rgb` and cover `a` under that rain (`vn` towards the eye): the drops,

@@ -111,7 +111,7 @@ impl Offscreen<'_> {
             Some(world),
             driven,
             driven,
-            cabin_air.appearance(),
+            cabin_air,
             settings,
             args.drive.unwrap_or(0.0) + service_seconds as f32,
             sky,
@@ -375,6 +375,7 @@ impl Offscreen<'_> {
                 nav.schedule = omsi_cfg::flags::OMSI_NAV_SCHEDULE.is_set();
                 nav.show_ai = settings.nav_ai;
                 nav.show_cars = settings.nav_ai_cars;
+                nav.show_ai_all = settings.nav_ai_all;
                 nav.show_surface = settings.nav_surface;
                 nav.light = settings.is_light_theme();
                 nav.show_3d = settings.nav_3d;
@@ -445,7 +446,7 @@ impl Offscreen<'_> {
                     touch: crate::platform::touch_controls(),
                     players: lan_off
                         .as_ref()
-                        .map(|l| lan::nav_players(remotes_off, l.my_id))
+                        .map(|l| lan::nav_players(remotes_off, l))
                         .unwrap_or_default(),
                     bus: p.vehicle.position,
                     heading: p.vehicle.heading,
@@ -457,7 +458,7 @@ impl Offscreen<'_> {
                     stops,
                     delay: duty.as_ref().map(|_| p.vehicle.host.tt_delay as f64),
                     passengers: humans_off.as_ref().map(|h| h.riding()),
-                    stop_requested: navigator::stop_requested(&p.vehicle),
+                    stop_requested: p.vehicle.stop_requested(),
                     time: clock.time,
                     weekday: clock.weekday(),
                     date: clock.date_code(),
@@ -568,7 +569,10 @@ impl Offscreen<'_> {
                         world,
                         p,
                         lighting,
-                        MirrorPick::Turn(k, &[]),
+                        MirrorPick::Turns {
+                            budget: 1,
+                            skip: &[],
+                        },
                         None,
                         &[],
                     );
@@ -727,7 +731,7 @@ impl Offscreen<'_> {
                 .parse::<u8>()
                 .unwrap_or(settings.mirror_hud);
             let mut panels = crate::mirror_hud::MirrorHud::default();
-            steps::mirror_hud_sync(&mut panels, world, p, mode);
+            steps::mirror_hud_sync(&mut panels, world, p, mode, settings.mirror_hud_blinkers);
             if mode != 0 {
                 panels.enabled = true;
                 if panels.panels.is_empty() {

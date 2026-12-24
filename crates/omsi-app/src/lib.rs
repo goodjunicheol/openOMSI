@@ -13,7 +13,7 @@
 
 mod admin;
 mod admin_panel;
-mod auto_announce;
+mod cab_wheel_shake;
 /// A charter trip on a free drive (`--charter-from` / `--charter-to`).
 mod charter;
 /// The eco driving meter at the bottom of the screen (setting `eco_meter`).
@@ -124,6 +124,8 @@ mod schedule_paper {
 mod real_time;
 #[rustfmt::skip]
 mod settings;
+#[path = "settings/damage.rs"]
+mod settings_damage;
 #[rustfmt::skip]
 mod shell;
 #[rustfmt::skip]
@@ -158,6 +160,7 @@ mod app_events;
 #[rustfmt::skip]
 mod bus_service;
 mod camera_util;
+mod cinematic;
 // the game controllers, their mappings and force feedback (`omsi-input`), at their old paths
 use omsi_input::{controllers, gamepad_profile, hpattern};
 mod cli;
@@ -166,6 +169,7 @@ use omsi_input::diagnostics;
 mod perf_overlay;
 #[rustfmt::skip]
 mod perf_report;
+mod bench_log;
 #[rustfmt::skip]
 pub(crate) use omsi_cfg::profile_keys;
 #[rustfmt::skip]
@@ -191,7 +195,9 @@ mod trolley_hands;
 mod trolley_mouse;
 pub(crate) mod trolley_net;
 #[rustfmt::skip]
+mod min_fps;
 mod optimiser;
+mod session_log;
 #[rustfmt::skip]
 use omsi_scene::route_arrows;
 #[rustfmt::skip]
@@ -309,10 +315,6 @@ pub fn run() -> Result<()> {
     #[cfg(windows)]
     unsafe {
         windows::Win32::UI::WindowsAndMessaging::DisableProcessWindowsGhosting();
-    }
-    // mX Graphics on: the game is mX's from here on, wgpu is not touched
-    if startup::mx_graphics() {
-        return openomsi_game_mx::run();
     }
     view_sync::install_sim_decoder();
     startup::install_scene_settings();
@@ -462,6 +464,8 @@ pub(crate) fn prepare(mut args: Args, bare: bool) -> Result<Option<(Args, Option
     units::ClockFormat::from_setting(&settings::Settings::load().time_format).set();
     // (a server has no interface to translate)
     mt::enable(settings::Settings::load().machine_translation && args.server.is_none());
+    // whether our bus goes to the servers we join (`share_my_bus`), for every way the game runs
+    omsi_lan::mods::upload::set_sharing(settings::Settings::load().share_my_bus);
     // the dedicated server: server.cfg decides the world, the rest is a host without a window
     let server_cfg = match args.server.clone() {
         // (a start script asking for the maps: server.cfg written when missing, nothing more
@@ -579,7 +583,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<server::ServerCfg>) ->
     // the window's simulation beside the picture or inline, for the whole session (an
     // offscreen run - a dedicated server, a picture - steps inline and never asks)
     if args.offscreen.is_none() {
-        let sim_thread = omsi_sim::sim_thread::set_enabled(settings::Settings::load().sim_thread);
+        let sim_thread = omsi_sim::sim_thread::set_enabled({ let s = settings::Settings::load(); s.sim_thread || s.light() });
         log::info!("sim thread: {}", if sim_thread { "the AI traffic, the people and the scenery scripts step beside the picture" } else { "off: every step on the main thread" });
     }
     let _lan_status = lan::StatusFileGuard;
@@ -618,6 +622,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<server::ServerCfg>) ->
         omsi_platform::diagnostics::game_started();
     }
     let settings = settings::Settings::load();
+    omsi_plugin::ws::set_setting_hosts(&[settings.ws_host_1.clone(), settings.ws_host_2.clone(), settings.ws_host_3.clone()]);
     applog::log_system(&settings);
     omsi_sim::world_data::potholes::set_density(settings.potholes / 100.0);
     if args.drive_keys.eq_ignore_ascii_case("simple")
@@ -673,14 +678,20 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<server::ServerCfg>) ->
         if cfg.tunnel {
             // the address to give the players, as soon as cloudflared says it
             std::thread::spawn(|| {
-                for _ in 0..300 {
-                    if let Some(u) = lan::tunnel_url() {
-                        println!("\n  Server address for the players: {u}\n  (Multiplayer -> Servers -> Add)\n");
-                        return;
+                let start = std::time::Instant::now();
+                let (mut said, mut warned) = (None, false);
+                // (said again when it changes: a tunnel that ended or never answered is replaced)
+                loop {
+                    let now = lan::tunnel_url();
+                    if now.is_some() && now != said {
+                        println!("\n  Server address for the players: {}\n  (Multiplayer -> Servers -> Add)\n", now.as_deref().unwrap_or_default());
+                        said = now;
+                    } else if said.is_none() && !warned && start.elapsed().as_secs() > 60 {
+                        println!("  No tunnel address (is cloudflared installed?): players join at this machine's address and the UDP port");
+                        warned = true;
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    std::thread::sleep(std::time::Duration::from_secs(1));
                 }
-                println!("  No tunnel address (is cloudflared installed?): players join at this machine's address and the UDP port");
             });
         }
     }
@@ -748,7 +759,6 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
     } else {
         crate::steam::Steam::start()
     };
-    let instance = graphics_instance();
     let vr_nav_profiles = crate::vr_navigator::Profiles::load(crate::vr_navigator::profiles_path().as_deref());
     let ui = ui::Ui::new();
     let rain = rain::Rain::new();
@@ -770,15 +780,19 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
     App {
         args,
         gfx: GfxState {
-            instance,
+            instance: None,
+            bootstrap: None,
+            loading: omsi_loading::LoadingScreenController::new(omsi_cfg::folders::user_dir()).with_cache_dir(omsi_cfg::folders::cache_chosen()).with_tip_translator(|tip| omsi_ui::tr(tip).into_owned()),
+            map_opening: None,
+            session_build: None,
             surface: None,
             streamer: None,
             spanned: false,
             mirror_budget: 1.0,
             mirror_dt: 0.0,
             mirrors_seen: 2,
-            mirror_turn: 0,
-            mirror_debt: 0,
+            mirrors_planned: 2,
+            mirrors_drawn: 0,
             mirror_panel_cams: Vec::new(),
             frozen_mirrors: None,
             mirror_hud: Default::default(),
@@ -853,6 +867,8 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
         menus: MenuState {
             list_dirty: false,
             graphics_before: None,
+            graphics_apply: None,
+            graphics_popup: None,
             page_titles: Default::default(),
             online_weather: Default::default(),
             chooser: None,
@@ -861,6 +877,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             dropdown: None,
             vehicle_meta: std::collections::HashMap::new(),
             vehicle_about: std::collections::HashMap::new(),
+            place_list: Default::default(),
             hud: None,
             navigator: None,
             menu: None,
@@ -886,6 +903,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             admin_list: None,
             list_kind: None,
             key_capture: None,
+            key_ask: None,
             ctrl_add_action: false,
             menu_prev_pause: false,
             // (as the last session left it, #1164)
@@ -895,9 +913,9 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             hud_resize: None,
             notices: Vec::new(),
             note_watch: Default::default(),
-            loading: Default::default(),
             menu_edit: None, load_request: None,
             menu_edit_icao: false,
+            menu_edit_ws_host: None,
             menu_edit_number: false,
             menu_edit_ident: false,
             menu_edit_search: false,
@@ -919,7 +937,9 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             view_yaw: 0.0,
             view_fov: None,
             head_idle_hold: Default::default(),
+            eyes: Default::default(),
             ego: false,
+            free_ride: Default::default(),
             flashlight: false,
             flashlight_aim: None,
             in_cab: false,
@@ -933,6 +953,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             zoom_hold: Default::default(),
             cam_zooms: Default::default(),
             orbit: ORBIT_DEFAULT,
+            cinema: None,
         },
         ui,
         perf: PerfState::new(input_script, fps_t),
@@ -952,11 +973,14 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
         started,
         view,
         input: InputState {
+            wheel_shake: Default::default(),
             cursor: (0.0, 0.0),
             window_focused: false,
             input_away: false,
             keys: Default::default(),
             door_key_triggers: Default::default(),
+            headlight_flash_scan: None,
+            headlight_flash_active: false,
             mouse_look: false,
             buttons_held: (false, false),
             mmb_held: false,
@@ -985,6 +1009,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             cursor_hidden: None,
             cursor_stale: false,
             last_ctl_steer: None,
+            cab_wheel_lock: None,
             mouse_pedals: (0.0, 0.0),
             mouse_kmh: 0.0,
             wheel_zoomed_at: None,

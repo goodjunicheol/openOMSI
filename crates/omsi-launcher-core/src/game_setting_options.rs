@@ -1,7 +1,28 @@
+const TRAFFIC_CURVE_OPTIONS: [(&str, &str); 13] = [
+    ("0", "0%"),
+    ("25", "25%"),
+    ("50", "50%"),
+    ("75", "75%"),
+    ("100", "100%"),
+    ("125", "125%"),
+    ("150", "150%"),
+    ("175", "175%"),
+    ("200", "200%"),
+    ("225", "225%"),
+    ("250", "250%"),
+    ("275", "275%"),
+    ("300", "300%"),
+];
+
+const TOUCH_DOOR_OPTIONS: [(&str, &str); 2] = [
+    ("standard", "Standard (physical doors)"),
+    ("direct", "Direct OMSI triggers"),
+];
+
 pub fn game_setting_options(key: &str) -> Vec<(&'static str, &'static str)> {
     match key {
         "cloud_quality" => vec![("high", "High"), ("low", "Low")],
-        "street_light" => vec![("auto", "Auto"), ("on", "On"), ("off", "Off")],
+        "street_light" | "light_mode" => vec![("auto", "Auto"), ("on", "On"), ("off", "Off")],
         "rain_quality" => vec![("high", "High"), ("medium", "Medium"), ("low", "Low")],
         "vehicle_smoke" => vec![
             ("all", "All vehicles"),
@@ -9,6 +30,12 @@ pub fn game_setting_options(key: &str) -> Vec<(&'static str, &'static str)> {
             ("off", "Off"),
         ],
         "puddles" => vec![("high", "High"), ("low", "Low"), ("off", "Off")],
+        "shadow_distance" => vec![
+            ("normal", "Normal"),
+            ("far", "Far"),
+            ("farthest", "Farthest"),
+        ],
+        "touch_door_mode" => TOUCH_DOOR_OPTIONS.to_vec(),
         "graphics" => vec![
             ("vanilla", "Vanilla (as OMSI 2)"),
             ("vanilla_plus", "Vanilla+"),
@@ -82,6 +109,13 @@ pub fn game_setting_options(key: &str) -> Vec<(&'static str, &'static str)> {
             ("144", "144 fps"),
             ("1000", "Unlimited"),
         ],
+        "min_fps" => vec![
+            ("0", "Off"),
+            ("30", "30 fps"),
+            ("45", "45 fps"),
+            ("50", "50 fps"),
+            ("60", "60 fps"),
+        ],
         "view_distance" => vec![
             ("auto", "Default (1200 m)"),
             ("300", "300 m"),
@@ -149,6 +183,7 @@ pub fn game_setting_options(key: &str) -> Vec<(&'static str, &'static str)> {
             ("wasd", "W A S D only"),
             ("arrows", "Arrow keys only"),
         ],
+        "fullscreen_resolution" => game_setting_options("resolution"),
         "resolution" => vec![
             ("auto", "Automatic"),
             ("1280x720", "1280 x 720"),
@@ -158,10 +193,13 @@ pub fn game_setting_options(key: &str) -> Vec<(&'static str, &'static str)> {
             ("1920x1080", "1920 x 1080"),
             ("1920x1200", "1920 x 1200"),
             ("2560x1440", "2560 x 1440"),
+            ("3440x1440", "3440 x 1440 (21:9)"),
             ("3840x2160", "3840 x 2160"),
+            ("5120x1440", "5120 x 1440 (32:9)"),
         ],
         "navigator_corner" => vec![
             ("top-left", "Top left"),
+            ("top-center", "Centre"),
             ("top-right", "Top right"),
             ("bottom-left", "Bottom left"),
             ("bottom-right", "Bottom right"),
@@ -215,6 +253,9 @@ pub fn game_setting_options(key: &str) -> Vec<(&'static str, &'static str)> {
             ("150", "150%"),
             ("200", "200%"),
         ],
+        "ai_traffic_00" | "ai_traffic_06" | "ai_traffic_09" | "ai_traffic_15" | "ai_traffic_18" => {
+            TRAFFIC_CURVE_OPTIONS.to_vec()
+        }
         "ai_max_scheduled" => vec![
             ("0", "All"),
             ("10", "At most 10"),

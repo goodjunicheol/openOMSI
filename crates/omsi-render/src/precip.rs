@@ -177,7 +177,7 @@ fn cells() -> Vec<Vec<Stroke>> {
             let a = i as f32 * 2.399 + rng.next();
             let c = scale(rot([1.0, 0.0], a), r * 0.75);
             let size = 0.32 + 0.26 * rng.next();
-            let turn = rng.next() * 6.283;
+            let turn = rng.next() * std::f32::consts::TAU;
             if lump {
                 // rimed: the crystals buried under frozen droplets, a knobbly lump
                 s.push(Stroke::Hex {
@@ -188,7 +188,13 @@ fn cells() -> Vec<Vec<Stroke>> {
                     rim: 0.0,
                 });
                 for _ in 0..5 {
-                    let o = add(c, scale(rot([1.0, 0.0], rng.next() * 6.283), size * 0.7));
+                    let o = add(
+                        c,
+                        scale(
+                            rot([1.0, 0.0], rng.next() * std::f32::consts::TAU),
+                            size * 0.7,
+                        ),
+                    );
                     s.push(Stroke::Capsule {
                         a: o,
                         b: o,
@@ -336,20 +342,23 @@ impl FlakeAtlas {
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> FlakeAtlas {
         let levels = flake_atlas();
         let (w, h) = (FLAKE_COLS * FLAKE_CELL, FLAKE_ROWS * FLAKE_CELL);
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("snow flake atlas"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
+        let tex = crate::TrackedTexture::tracked_texture(
+            device,
+            &wgpu::TextureDescriptor {
+                label: Some("snow flake atlas"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: FLAKE_LEVELS,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rg8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
             },
-            mip_level_count: FLAKE_LEVELS,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rg8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        );
         for (m, data) in levels.iter().enumerate() {
             let (lw, lh) = (w >> m, h >> m);
             queue.write_texture(

@@ -39,6 +39,8 @@ fn vnoise_f(p: vec2<f32>, freq: f32, offset: vec2<f32>) -> f32 {
 }
 
 
+// Enough to break a texture's repeats; at 0.42 clean asphalt wore clouds of smoke.
+const DETAIL_CONTRAST: f32 = 0.16;
 fn detail_noise(p: vec2<f32>, near: f32) -> f32 {
     // Anti-alias: point-sampling a lattice this fine aliases wherever one pixel's
     // footprint spans more than about one cell of it - looking down a street at a
@@ -129,7 +131,7 @@ fn window_wetness(in: FsIn) -> f32 {
 // on a pane without a mask (`wipe_bounds.z` 0: a door, an opening window) the layer's own
 // wetness (`add_window_snow_material`).
 fn is_snow_pane() -> bool {
-    return material.wipe_bounds.w < 0.0;
+    return RICH && material.wipe_bounds.w < 0.0;
 }
 
 // Smooth value noise (0..1) from the cell hash: the corners' values blended with a

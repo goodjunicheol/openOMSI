@@ -10,13 +10,22 @@ Choose the mode in **Settings → Graphics → Graphics** (`graphics` in `settin
 
 | Mode | What it draws |
 | --- | --- |
-| **Vanilla** (`vanilla`) | as OMSI 2 draws it: no sun shadows, ambient occlusion, detail grain, snow cover or rain drops of openOMSI's own |
+| **Vanilla** (`vanilla`) | as OMSI 2 draws it by default: sun shadows off, no ambient occlusion, detail grain, snow cover or rain drops of openOMSI's own |
 | **Vanilla+** (`vanilla_plus`, default) | the same renderer with those extras |
 | **Enhanced** (`enhanced`) | openOMSI's physically based renderer |
 | **Enhanced + Real-Time Ray Tracing** | Enhanced with hardware ray tracing (the old name: Enhanced+) |
 
 `--enhanced` and `--enhanced-plus` choose a mode for one game from the command line. A settings
 file with `graphics=enhanced_plus` reads as Enhanced with ray tracing on.
+
+Vanilla and Vanilla+ draw the sun's glow as OMSI 2 does with *Sun glow* on: a glow and a star
+round the sun, over the whole picture, while the sun is in sight. A building, a tree, a vehicle
+or an overcast sky hides it, and a cloud in front of the sun weakens it. It is on by default;
+**Settings → Graphics → Sun glow** (`sun_glow`) turns it off.
+
+**Sun shadows** (`shadows`) are a separate switch in every mode: they can be turned on in Vanilla
+or off in Enhanced, including with Real-Time Ray Tracing. The Low preset starts them off; the
+other presets start them on, and changing them afterwards leaves the mode alone.
 
 ### Enhanced
 
@@ -53,7 +62,8 @@ traces:
 - the sky's occlusion within two metres;
 - reflections on wet roads, water, glass and lacquered paint, including what is off screen.
 
-Its shadows, occlusion and reflections cannot be switched off one by one.
+Its occlusion and reflections are tied to ray tracing; the sun's shadows can still be switched
+off with **Sun shadows**.
 
 #### Ray-traced global illumination (experimental)
 
@@ -96,7 +106,7 @@ Limits:
   can shimmer in motion;
 - what the picture does not show (behind the camera, round a corner) is lit without the saloon
   lamps, headlamps, lit windows and the moon;
-- with mX Graphics off, the ground drawn from its albedo picture gets no traced light (as it
+- the ground drawn from its albedo picture gets no traced light (as it
   gets no traced occlusion there), and a graphics card that takes only 16 textures a shader
   stage (the Intel Vulkan profile) has no global illumination.
 
@@ -110,14 +120,15 @@ is shown; anything else reads *Custom*.
 
 | Preset | Mode | Main changes |
 | --- | --- | --- |
-| **Low** | Vanilla | no MSAA, 75 % render scale, 512 shadows, 128 mirrors (economical), 300 m view, few small objects, low rain, no puddles |
-| **Medium** | Vanilla+ | the defaults: 4x MSAA, 8x anisotropic, 2048 shadows, 256 mirrors |
+| **Low** | Vanilla | no MSAA, 75 % render scale, 512 shadows, sun shadows off, 128 mirrors (economical), 300 m view, few small objects, low rain, no puddles |
+| **Medium** | Vanilla+ | the defaults: 2x MSAA, 8x anisotropic, 2048 shadows, 256 mirrors |
 | **High** | Enhanced | 2x MSAA, street lamps and vehicles cast shadows, low puddles |
 | **Extra** | Enhanced | 4x MSAA, 512 mirrors, cloud shadows, glow of lights, street light Auto, full puddles |
 | **Max** | Enhanced | 16x anisotropic, 4096 shadows, every light casts shadows, mirrors as the picture, 2000 m view and 1500 m objects, street light On |
 | **Ultra** | Enhanced | Max plus Real-Time Ray Tracing |
 
-The video memory is left as it is.
+The video memory is left as it is. **Sun shadows** can be changed after any preset: Low starts
+with them off, the others with them on.
 
 **Optimise for my PC** measures your next drive for about a minute and adjusts the graphics to
 reach the frame rate you aim at (*Automatic* is the screen's rate, or 60 to 144 fps). Your
@@ -167,6 +178,10 @@ turns it off when the graphics card is the limit.
 - **Traffic headlight brightness** (`traffic_headlights`, 0–200 %): other vehicles' headlamp
   glow and beams on the road, in every mode. Your bus and street lamps are not changed.
 - **Night brightness** (`night_brightness`): lifts the night in Enhanced.
+- **Nightmap glow** (`nightmap_glow`, Off to 4): soft glow and blur around surfaces lit by a
+  night map in the main view of Enhanced, like an exterior display, but not a light map or an
+  LED panel's own glow. Off by default; mirrors, photos, off-screen pictures and headset eyes
+  keep their original look.
 - **LED glow** (`led_glow`, 0–15): how bright an LED destination matrix's dots burn, with a halo.
 - **LED mip strength** (`led_mips`, 0–4): how sharp an LED matrix stays. 0 gives the sharpest
   dots and the worst shimmer; 4 is calm; 1.3 keeps the dots a couple of pixels across.
@@ -174,16 +189,27 @@ turns it off when the graphics card is the limit.
   on the road. Off, only the sun shadow map shades under a vehicle.
 - **Shadows cast by** (`shadow_casters`): every solid mesh, or only the `[shadow]` meshes as in
   OMSI 2.
+- **Shadow distance** (`shadow_distance`): the detailed shadows reach 140 m round the camera;
+  beyond, up to 700 m, the coarse far shadow map takes only what is 6 m across or more
+  (*Normal*). *Far* lets everything from 2 m (cars, trees, houses) cast there, *Farthest*
+  everything from 0.6 m (posts, people). The far map is drawn every fourth frame, so the cost
+  is small, and its shadows are softer, with texels of a third to two thirds of a metre.
 
 ## Rain, puddles and snow
 
 ### Rain quality
 
-| Rain quality | Drops on the glass | Spray | Falling streaks |
+| Rain quality | Drops on the glass (Enhanced) | Spray | Falling streaks |
 | --- | --- | --- | --- |
 | **High** (default) | painted 30 times a second | every vehicle | full |
 | **Medium** | 15 times a second | your bus only | half |
 | **Low** | OMSI 2's texture rain (from the next bus loaded) | none | a quarter |
+
+Vanilla and Vanilla+ use the bus's original texture rain at every rain quality,
+without procedural player-window masks or their scene refraction. Settled window snow
+and manual snow clearing remain available. Rain quality
+still controls spray and falling streaks. Reload the bus after changing the
+material's rain policy.
 
 Rain and snow stay outside your bus's bounding box. Heavy rain darkens the day enough for the
 saloon lights to matter.
@@ -333,7 +359,7 @@ game asks for first. The others follow, so a machine without it still starts.
 
 | Platform | Automatic tries |
 | --- | --- |
-| Windows | DirectX 12, Vulkan, OpenGL, ANGLE (Vulkan first with a discrete AMD Radeon; with mX Graphics also with a discrete NVIDIA GeForce) |
+| Windows | DirectX 12, Vulkan, OpenGL, ANGLE (Vulkan first with a discrete AMD Radeon) |
 | Linux, Android | Vulkan, then OpenGL |
 | Mac, iPhone, iPad | always Metal |
 
@@ -345,15 +371,6 @@ driver. It is for chips whose DirectX 12, Vulkan and OpenGL drivers are missing 
 HD Graphics 2000–4000, AMD Radeon HD 5000/6000). It is tried last, and only when `libEGL.dll` and
 `libGLESv2.dll` are beside `openomsi.exe`. The Windows x64 package ships them (there is no ARM64
 build). With ANGLE the log names the adapter `ANGLE (…Direct3D11…)`.
-
-### mX Graphics
-
-**mX Graphics (Experimental)** (`mx_graphics`, off by default, from the next start) runs the whole
-game on [mX](https://github.com/openOMSI-org/mX), openOMSI's own graphics library, instead of
-wgpu. With it on, the graphics API also offers DirectX 11 on Windows, Macs without Metal 3 run on
-mX's Metal 2 path, and the upscalers and frame generation are mX's (Intel XeSS among them where its
-DLLs are beside the game). mX has not yet run the game on Windows, Linux or Android graphics
-cards. If the game does not start with it, switch it off in the launcher.
 
 ## Memory and distances
 
@@ -415,3 +432,7 @@ frame instead, at the cost of one mirror picture a frame per panel. Panels are n
 Three monitors as one wide view: [Triple screen](triple-screen.md). OpenXR headsets on
 Windows: [Virtual reality](VR.md). The settings for both are in
 [Launcher and settings](LAUNCHER.md#outside-views-head-tracking-triple-screen-vr).
+
+### Optional lightweight SSAO
+
+Set `ssao_cheap=1` in `settings.cfg` (with `ssao=1`) to use raster AO at one quarter of each screen dimension with eight samples. Set `ssao_cheap=0` (default) for the existing half-resolution, twelve-sample AO. The launcher and in-game Graphics menu expose **Lightweight ambient occlusion (SSAO)**, and graphics profiles retain the choice. Restart the game after changing the setting. The option does not enable AO by itself or override Vanilla, OpenGL, ray-traced lighting, or weak-GPU restrictions. `OMSI_SSAO_CHEAP=1` remains available for A/B runs. On supported Android devices, compatible complete sRGB ASTC/ETC2 KTX mip chains can remain compressed using the existing GPU texture compression setting; otherwise the RGBA path remains available.

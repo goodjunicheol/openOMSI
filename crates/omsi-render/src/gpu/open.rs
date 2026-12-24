@@ -3,15 +3,15 @@
 use super::upscaler_device;
 use crate::*;
 
-/// The chosen MSAA is being tried again after a remembered fallback (see `build_with_fallbacks`).
-/// How many times this thread published the adapter's state, its texture options and
-/// its memory and name (tests: other tests open
-/// renderers on their own threads at the same time, so the global value alone races).
 #[cfg(test)]
 thread_local! {
+    /// How many times this thread published the adapter's state, its texture options and
+    /// its memory and name (other tests open renderers on their own threads at the same
+    /// time, so the global value alone races).
     pub(crate) static ADAPTER_PUBLISHED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
+/// The chosen MSAA is being tried again after a remembered fallback (see `build_with_fallbacks`).
 static MSAA_RETRY: super::auxiliary::AdapterBool = super::auxiliary::AdapterBool::new(5);
 
 impl Renderer {
@@ -62,7 +62,13 @@ impl Renderer {
             wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Other => 2,
             wgpu::DeviceType::Cpu => 3,
         };
-        v.sort_by_key(rank);
+        let asked = omsi_cfg::flags::OMSI_ADAPTER.var().map(str::to_lowercase);
+        let other = |a: &wgpu::Adapter| {
+            asked
+                .as_ref()
+                .is_some_and(|n| !a.get_info().name.to_lowercase().contains(n))
+        };
+        v.sort_by_key(|a| (other(a), rank(a)));
         v
     }
 
@@ -88,6 +94,12 @@ impl Renderer {
         options: RenderOptions,
     ) -> Result<Opened> {
         let info = adapter.get_info();
+        let options = RenderOptions {
+            // (not on a phone: a shader its driver fails on must fail while the pipelines are
+            // built, where the basic ones replace it)
+            in_window: surface.is_some() && !cfg!(any(target_os = "android", target_os = "ios")),
+            ..options
+        };
         let asked_options = options;
         // test hooks for an adapter that cannot be opened: an error, or wgpu going down
         #[cfg(feature = "test-hooks")]
@@ -157,14 +169,7 @@ impl Renderer {
             options
         };
         // a small or shared graphics chip gets a lighter picture (see `lighter_picture`)
-        GL_BACKEND.store(
-            info.backend == wgpu::Backend::Gl,
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        AMD_VULKAN.store(
-            info.backend == wgpu::Backend::Vulkan && info.vendor == 0x1002,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        note_driver(&info);
         MULTISAMPLED_SHADING.store(
             !cfg!(any(target_os = "android", target_vendor = "apple"))
                 && info.backend != wgpu::Backend::Gl
@@ -175,10 +180,11 @@ impl Renderer {
             std::sync::atomic::Ordering::Relaxed,
         );
         let options = gpu_memory::lighter_picture(&info, vram, options);
-        // Temporal upscaling (DirectX 12 or Vulkan, DLSS an NVIDIA RTX card too; MetalFX on
-        // Metal) replaces the MSAA. DLSS on Vulkan starts Streamline now: the device is made with its extensions.
+        // Temporal upscaling replaces MSAA. DLSS on Vulkan starts Streamline now so the
+        // device can be made with the runtime's required extensions.
         let temporal = upscaler_device::usable(options.temporal, &info);
-        let (temporal, dlss_extensions) = upscaler_device::dlss_vulkan(temporal, &adapter, &info);
+        let (temporal, dlss_extensions) =
+            upscaler_device::dlss_vulkan(temporal, &adapter, &info, surface.is_some());
         let options = match temporal {
             Some(t) => RenderOptions {
                 msaa: 1,
@@ -191,7 +197,7 @@ impl Renderer {
                 ..options
             },
         };
-        let most = gpu_memory::ceiling(&info, vram);
+        let most = gpu_memory::ceiling(&info, vram, options.cheap_ao());
         update_ceiling(|c| {
             *c = Some(if intel_vulkan_safe {
                 gpu_memory::Ceiling {
@@ -219,16 +225,8 @@ impl Renderer {
             .min(limits.max_texture_dimension_2d / 2)
             .max(256);
         device_selection::select_array_path(&adapter, &limits, &info);
-        log::info!(
-            "opening graphics device: {} ({:?}, vendor {:#06x}, device {:#06x}), features {:?}, max buffer {} MB, max storage binding {} MB",
-            info.name,
-            info.backend,
-            info.vendor,
-            info.device,
-            required_features,
-            limits.max_buffer_size / 1_000_000,
-            limits.max_storage_buffer_binding_size as u64 / 1_000_000
-        );
+        log_adapter_capabilities(&adapter, &info);
+        log_opening_device(&info, required_features, &limits);
         let desc = wgpu::DeviceDescriptor {
             label: Some("omsi"),
             required_features,
@@ -266,10 +264,7 @@ impl Renderer {
         });
         let (device, queue) = match made {
             Some(made) => made,
-            None => adapter
-                .request_device(&desc)
-                .await
-                .context("request_device")?,
+            None => request_device(&adapter, desc).await?,
         };
         log::info!("graphics device opened; compiling renderer pipelines");
         if auxiliary_context().is_none() {
@@ -278,7 +273,7 @@ impl Renderer {
             ADAPTER_TEXTURE_MB.store(guess_mb, std::sync::atomic::Ordering::Relaxed);
             ADAPTER_VRAM_MB.store(discrete_vram, std::sync::atomic::Ordering::Relaxed);
             *ADAPTER_INFO.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
-            pipeline_cache::open(&device, &info);
+            pipeline_cache::open(&device, &info, surface.is_some());
         }
         // the same choice wgpu-core makes when it validates a texture or a pipeline
         let adapter_table = device
@@ -348,7 +343,13 @@ impl Renderer {
             bc && options.compress_textures && !omsi_cfg::flags::OMSI_NO_TEXCOMPRESS.is_set();
         let halve = halves_plain(adapter.features(), &options);
         if auxiliary_context().is_none() {
-            omsi_texture::set_gpu_options(omsi_texture::GpuOptions { bc, compress });
+            let features = device.features();
+            omsi_texture::set_gpu_options(omsi_texture::GpuOptions {
+                bc,
+                compress,
+                astc: features.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC),
+                etc2: features.contains(wgpu::Features::TEXTURE_COMPRESSION_ETC2),
+            });
             #[cfg(test)]
             ADAPTER_PUBLISHED.with(|n| n.set(n.get() + 1));
             omsi_texture::gpu::set_halve_plain(halve);
@@ -379,6 +380,50 @@ impl Renderer {
             name,
         })
     }
+}
+
+fn note_driver(info: &wgpu::AdapterInfo) {
+    use crate::pipelines::parallel::{ONE_AT_A_TIME, crashes_compiling};
+    use std::sync::atomic::Ordering::Relaxed;
+    GL_BACKEND.store(info.backend == wgpu::Backend::Gl, Relaxed);
+    AMD_VULKAN.store(
+        info.backend == wgpu::Backend::Vulkan && info.vendor == 0x1002,
+        Relaxed,
+    );
+    ONE_AT_A_TIME.store(crashes_compiling(info), Relaxed);
+}
+
+fn log_adapter_capabilities(adapter: &wgpu::Adapter, info: &wgpu::AdapterInfo) {
+    let features = adapter.features();
+    log::info!(
+        "GPU capabilities: type {:?}, driver {} ({}), subgroup {}..{}, shader-f16 {}, BC {}, ETC2 {}, ASTC {}",
+        info.device_type,
+        info.driver,
+        info.driver_info,
+        info.subgroup_min_size,
+        info.subgroup_max_size,
+        features.contains(wgpu::Features::SHADER_F16),
+        features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+        features.contains(wgpu::Features::TEXTURE_COMPRESSION_ETC2),
+        features.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC),
+    );
+}
+
+fn log_opening_device(
+    info: &wgpu::AdapterInfo,
+    required_features: wgpu::Features,
+    limits: &wgpu::Limits,
+) {
+    log::info!(
+        "opening graphics device: {} ({:?}, vendor {:#06x}, device {:#06x}), features {:?}, max buffer {} MB, max storage binding {} MB",
+        info.name,
+        info.backend,
+        info.vendor,
+        info.device,
+        required_features,
+        limits.max_buffer_size / 1_000_000,
+        limits.max_storage_buffer_binding_size as u64 / 1_000_000
+    );
 }
 
 fn log_device_options(
@@ -525,8 +570,15 @@ fn device_features(
     } else {
         wgpu::Features::empty()
     };
-    if omsi_cfg::flags::OMSI_GPU_TIMERS.is_set() {
+    if omsi_cfg::flags::OMSI_GPU_TIMERS.is_set() || !options.no_enhanced {
         required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        if omsi_cfg::flags::OMSI_GPU_TIMERS.is_set()
+            && omsi_cfg::flags::OMSI_GPU_TIMERS_SECTIONS.is_set()
+        {
+            required_features |= adapter.features()
+                & (wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES);
+        }
     }
     // (FSR 3 on Vulkan picks its 16 bit shaders by what the card has, not what the device enabled)
     if info.backend == wgpu::Backend::Vulkan
@@ -536,11 +588,13 @@ fn device_features(
     {
         required_features |= adapter.features() & wgpu::Features::SHADER_F16;
     }
-    // DXT textures stay compressed on the GPU where it takes them (Apple silicon does);
-    // OMSI_NO_BC=1 uploads everything as RGBA (the old way, for comparisons), and so does
-    // the settings' `gpu_texture_compression` off
+    // DXT stays compressed where supported, as do suitable ASTC/ETC2 KTX files on Android.
+    // Keep the existing force-RGBA override and GPU texture compression setting.
     if !omsi_cfg::flags::OMSI_NO_BC.is_set() && options.gpu_texture_compression {
         required_features |= adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        if cfg!(target_os = "android") {
+            required_features |= adapter.features() & mobile_texture_features();
+        }
     } else if !options.gpu_texture_compression {
         log::info!(
             "GPU texture compression off in the settings: DXT/BC textures are decoded to RGBA"
@@ -587,6 +641,29 @@ fn device_features(
     )
 }
 
+fn mobile_texture_features() -> wgpu::Features {
+    wgpu::Features::TEXTURE_COMPRESSION_ASTC | wgpu::Features::TEXTURE_COMPRESSION_ETC2
+}
+
+async fn request_device(
+    adapter: &wgpu::Adapter,
+    mut desc: wgpu::DeviceDescriptor<'_>,
+) -> anyhow::Result<(wgpu::Device, wgpu::Queue)> {
+    match adapter.request_device(&desc).await {
+        Err(error) if desc.required_features.intersects(mobile_texture_features()) => {
+            log::warn!(
+                "device rejected ASTC/ETC2; retrying without mobile texture compression: {error}"
+            );
+            desc.required_features.remove(mobile_texture_features());
+            adapter
+                .request_device(&desc)
+                .await
+                .context("request_device")
+        }
+        result => result.context("request_device"),
+    }
+}
+
 /// Only a chip with no BC at all (a phone's), not one whose BC a setting turned off.
 fn halves_plain(adapter: wgpu::Features, options: &RenderOptions) -> bool {
     !adapter.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
@@ -611,6 +688,9 @@ pub struct Opened {
     pub(crate) name: String,
 }
 
+/// Number of startup pipeline and validation groups.
+pub const PIPELINE_BUILD_STEPS: usize = 5;
+
 impl Opened {
     pub fn device(&self) -> &wgpu::Device {
         &self.device
@@ -632,6 +712,11 @@ impl Opened {
     /// The renderer: its pipelines built on this device (on another one when the device was
     /// lost meanwhile, see below).
     pub async fn finish(self) -> Result<Renderer> {
+        self.finish_reporting(&|_| {}).await
+    }
+
+    /// Report completed build groups. A fallback restarts the count.
+    pub async fn finish_reporting(self, report: &(dyn Fn(usize) + Sync)) -> Result<Renderer> {
         let Opened {
             adapter,
             info,
@@ -644,7 +729,7 @@ impl Opened {
             name,
         } = self;
         let mut made = Renderer::build_with_fallbacks(
-            &device, &queue, &info, &name, format, options, mesh_pages,
+            &device, &queue, &info, &name, format, options, mesh_pages, report,
         )
         .await;
         // (its own adapter, asked what the game holds on it: with several renderers in one
@@ -691,7 +776,7 @@ impl Opened {
                     info.name
                 );
                 RAINFALL_LEFT_OUT.store(true, std::sync::atomic::Ordering::Relaxed);
-                fallback_store(&name, Some((1, true)));
+                fallback_store(&name, Some((1, true)), options.ray_tracing);
                 return Box::pin(Renderer::new_on(adapter, None, Some(format), asked_options))
                     .await;
             }
@@ -706,7 +791,7 @@ impl Opened {
             );
             BASIC_PIPELINES.store(true, std::sync::atomic::Ordering::Relaxed);
             // (and so from the start next time, see `fallback_load`)
-            fallback_store(&name, Some((1, true)));
+            fallback_store(&name, Some((1, true)), options.ray_tracing);
             // (the format chosen for the window before: the same the surface would give)
             return Box::pin(Renderer::new_on(adapter, None, Some(format), asked_options)).await;
         }
@@ -716,6 +801,13 @@ impl Opened {
             Ok(_) if auxiliary_context().is_none() => pipeline_cache::save(),
             Ok(_) => {}
             Err(_) => pipeline_cache::close(&device),
+        }
+        if let Ok(renderer) = &made {
+            // (found too slow before: half a minute at 7 fps went by on the way down from full size)
+            if renderer.options.light {
+                renderer.set_dynamic_scale(LIGHT_MIN_SCALE);
+            }
+            report(PIPELINE_BUILD_STEPS);
         }
         made
     }
@@ -731,14 +823,18 @@ impl Renderer {
         format: wgpu::TextureFormat,
         options: RenderOptions,
         mesh_pages: bool,
+        report: &(dyn Fn(usize) + Sync),
     ) -> Result<Renderer> {
         // As few builds as can be: each one compiles every shader again, and four of them in
         // a row - a phone whose driver failed the first went through them all - kept the
         // launcher from opening for a minute until Android closed it (#1708, since 0.2.4).
         // What worked on this adapter before is remembered (`fallback_store`) and tried first;
         // after a failure the one most likely to work (no multisampling, basic pipelines).
-        let found = fallback_load(name);
+        let found = fallback_load(name, options.ray_tracing);
         let remembered = found.map(|(m, b, _)| (m, b));
+        // (found by another version, or with the ray tracing switched otherwise: written again
+        // whatever the build comes to, so that the full set is retried once, not at every start)
+        let stale = found.is_some_and(|f| !f.2);
         let mut attempts: Vec<(u32, bool)> = match found {
             // (a computer tries the full set again once with every new version of the game:
             // remembered for good, one failure - a driver of the time, a device lost once -
@@ -759,7 +855,7 @@ impl Renderer {
             Some((m, b, false))
                 if !cfg!(any(target_os = "android", target_os = "ios")) && m < options.msaa =>
             {
-                fallback_store(name, Some((m, b)));
+                fallback_store(name, Some((m, b)), options.ray_tracing);
                 MSAA_RETRY.store(true, std::sync::atomic::Ordering::Relaxed);
                 vec![(options.msaa, b), (m.max(1), b), (1, true)]
             }
@@ -780,6 +876,7 @@ impl Renderer {
                 continue;
             }
             tried.push(format!("{msaa}{basic}"));
+            report(0);
             if basic {
                 BASIC_PIPELINES.store(true, std::sync::atomic::Ordering::Relaxed);
             }
@@ -797,6 +894,7 @@ impl Renderer {
                         name.to_string(),
                         format,
                         RenderOptions { msaa, ..options },
+                        report,
                     )
                 });
                 // (test hook: OMSI_FAKE_GPU_ERROR=pipeline fails a pipeline until the basic ones)
@@ -840,12 +938,13 @@ impl Renderer {
                     }
                     // (a fallback that worked is the first try next time; the full set
                     // working again forgets it)
-                    if remembered != Some((msaa, basic))
+                    if (stale || remembered != Some((msaa, basic)))
                         && (msaa != options.msaa || basic || remembered.is_some())
                     {
                         fallback_store(
                             name,
                             (msaa != options.msaa || basic).then_some((msaa, basic)),
+                            options.ray_tracing,
                         );
                     }
                     made = Ok(Renderer {
@@ -877,6 +976,7 @@ impl Renderer {
         adapter_name: String,
         format: wgpu::TextureFormat,
         options: RenderOptions,
+        report: &(dyn Fn(usize) + Sync),
     ) -> Renderer {
         use pipelines::{
             coronas, defaults, enhanced, errors, mip, overlays, passes, post, scene, sky, ssao,
@@ -897,7 +997,7 @@ impl Renderer {
                 "renderer: the enhanced graphics take more textures than OpenGL has units for on {adapter_name}; drawing vanilla+"
             );
         }
-        let scene = scene::SceneBase::new(&device, leave_out_enhanced, options.detailed_trees);
+        let scene = scene::SceneBase::new(&device, leave_out_enhanced, &adapter_name, &options);
         let hdr_format = wgpu::TextureFormat::Rgba16Float;
         let (shadows, options) = build_shadow_maps(&device, &scene, options, leave_out_enhanced);
         let defaults = defaults::build(&device, &queue, options.anisotropy);
@@ -908,6 +1008,7 @@ impl Renderer {
         let rain = coronas::Precip::rain(&device, &scene.camera_layout, &precip.view, &flakes);
         drop(corona_texture);
         let sky = sky::SkyBase::new(&device, &queue, &scene.camera_layout, !leave_out_enhanced);
+        report(1);
         let sky_pipelines = sky.pipeline_base();
         let kit = passes::PassKit {
             device: &device,
@@ -918,14 +1019,13 @@ impl Renderer {
             sky: &sky_pipelines,
             msaa,
         };
-        let eye_pipeline_kit =
-            (!leave_out_enhanced && options.ray_tracing).then(|| passes::EyePipelineKit::new(&kit));
-        let passes = kit.build(format, hdr_format, leave_out_enhanced);
+        let passes = kit.build(format, hdr_format, &options);
+        report(2);
         let (sky_sampler, sky_mesh) = sky::dome(&device, &queue);
         let overlays = overlays::Overlays::new(&device, format, msaa);
         let gl = GL_BACKEND.load(std::sync::atomic::Ordering::Relaxed);
-        let ssao = ssao::ssao(&device, gl);
-        let fog_lamps = ssao::fog_lamps(&device, &scene.camera_layout, hdr_format, gl);
+        let ssao = ssao::ssao(&device, !gl && options.ssao, !leave_out_enhanced);
+        let fog_lamps = ssao::fog_lamps(&device, &scene, hdr_format, gl || leave_out_enhanced);
         let prepass = scene::prepass(&device, &scene, msaa, !leave_out_enhanced);
         // (the prepass with motion vectors: only when temporal upscaling is asked for)
         let temporal_pipes =
@@ -933,7 +1033,13 @@ impl Renderer {
         let ground_pipelines = (!gl && !leave_out_enhanced && !sixteen_texture_units())
             .then(|| std::array::from_fn(|i| scene.ground_pipeline_at(&device, i)));
         let mip = mip::build(&device);
-        let post = post::build(&device, format, hdr_format, &defaults.white_texture);
+        let post = post::build(
+            &device,
+            format,
+            hdr_format,
+            &defaults.white_texture,
+            !leave_out_enhanced,
+        );
         let enhanced = enhanced::build(
             &device,
             &queue,
@@ -942,8 +1048,14 @@ impl Renderer {
             &sky,
             !leave_out_enhanced,
         );
+        report(3);
         let (overlay_pipeline_1x, xr_ui_pipeline) = overlays.single_sampled(&device, format);
-        let upscale = upscale::build(&device, format, options.fsr1 || crate::fsr1_enabled());
+        let upscale = upscale::build(
+            &device,
+            format,
+            options.fsr1 || crate::fsr1_enabled(),
+            options.light,
+        );
         // (asked for at the start and refused: not tried again from the menu)
         let fsr_refused = (options.fsr1 || crate::fsr1_enabled()) && upscale.fsr.is_none();
         // (OMSI_FSR1: FSR 1 from the start whatever the settings say - the menu can still turn
@@ -953,19 +1065,23 @@ impl Renderer {
             fsr1: (options.fsr1 || crate::fsr1_enabled()) && upscale.fsr.is_some(),
             ..options
         };
-        let gpu_timers = std::array::from_fn(|_| GpuTimers::new(&device));
+        let gpu_timers = GpuTimers::for_views(&device, !leave_out_enhanced);
+        // Four helpers plus the caller cover the large Vulkan colour pass
+        // and its shadow map. Leave room for the simulation and the driver.
+        let worker_limit =
+            if cfg!(windows) && device.adapter_info().backend == wgpu::Backend::Vulkan {
+                4
+            } else {
+                8
+            };
         // GLES cannot reliably read the depth buffer (the same limitation as SSAO).
-        let puddles = (!gl && !passes.leave_out_enhanced).then(|| {
-            puddles::Pipelines::new(
-                &device,
-                &scene.shader,
-                &scene.camera_layout,
-                &scene.material_layout,
-            )
-        });
+        let puddles = build_puddle_pipelines(&device, &scene, &options, !leave_out_enhanced);
         let rt = options.ray_tracing.then(|| rt::RayTracer::new(&device));
         let cookie_atlas = cookies::CookieAtlas::new();
+        report(4);
         Renderer {
+            mirror_visibility: mirror_occlusion::Visibility::new(&scene),
+            sun_sight: crate::lighting::SunSight::new(&device),
             targets: Targets {
                 scale_targets: HashMap::new(),
                 triple_targets: None,
@@ -979,20 +1095,7 @@ impl Renderer {
                 depth: None,
                 msaa_targets: HashMap::new(),
             },
-            scale: Upscale {
-                upscale_pipeline: upscale.upscale_pipeline,
-                fsr: upscale.fsr,
-                fsr_target: std::cell::RefCell::new(Vec::new()),
-                fsr_refused,
-                upscaler_asked,
-                fsr_raw_bg: Default::default(),
-                fsr_mip_bias_off: Default::default(),
-                copy_pipeline: upscale.copy_pipeline,
-                panel_pipeline: upscale.panel_pipeline,
-                upscale_layout: upscale.layout,
-                upscale_buf: upscale.buf,
-                dynamic_scale: std::cell::Cell::new(1.0),
-            },
+            scale: upscale.into_scale(fsr_refused, upscaler_asked),
             sky: SkyRes {
                 sky_lut: enhanced.sky_lut,
                 cloud_field: FieldState::default(),
@@ -1020,12 +1123,11 @@ impl Renderer {
                 lm_atlas: scene.lm_atlas,
                 lm_uniform: scene.lm_uniform,
                 lm_place: std::cell::Cell::new((0.0, 0.0, 0.0)),
+                lm_held: Default::default(),
                 snow_track: std::cell::RefCell::new(scene.snow_track),
                 snow_track_made: std::cell::Cell::new(0),
                 snow_track_uniform: scene.snow_track_uniform,
-                fog_lamps_pipeline: fog_lamps.pipeline,
-                fog_lamps_layout: fog_lamps.layout,
-                fog_lamps_buf: fog_lamps.buf,
+                fog_lamps,
                 vol_fog: (!leave_out_enhanced)
                     .then(|| {
                         crate::vol_fog::VolFog::new(
@@ -1060,6 +1162,8 @@ impl Renderer {
                 adapt_views: post.adapt_views,
                 adapt_bg: post.adapt_bg,
                 adapt_front: 0,
+                lut_view: post.lut_view,
+                lut_bg: post.lut_bg,
                 exposure_log: ExposureLog::new(&device),
                 lamp_sight: LampSight::new(&device, leave_out_enhanced),
                 glare_sight: GlareSight::new(&device, leave_out_enhanced),
@@ -1076,14 +1180,7 @@ impl Renderer {
             },
             shadows: shadow_resources(shadows, precip, scene.shadow_layout),
             history: new_view_history(),
-            errors: GpuErrors {
-                gpu_error: errors.gpu_error,
-                rt_error: errors.rt_error,
-                out_of_memory: errors.out_of_memory,
-                device_lost: errors.device_lost,
-                refused_submits: errors.refused_submits,
-                rejected: Default::default(),
-            },
+            errors: new_gpu_errors(errors),
             _device_poller: DevicePoller::start(&device),
             mip_pipeline: mip.pipeline,
             mip_text_pipeline: mip.text_pipeline,
@@ -1093,6 +1190,7 @@ impl Renderer {
             mirror_sampler: defaults.mirror_sampler,
             address_next: std::cell::Cell::new(TexAddressing::Wrap),
             vehicle_dirt: Default::default(),
+            places_sent: Default::default(),
             light_map_next: std::cell::Cell::new(false),
             puddles,
             texture_aspect: None,
@@ -1100,29 +1198,22 @@ impl Renderer {
             adapter: None,
             gpu_memory_seen: Default::default(),
             instant_exposure: false,
+            driving_motion_blur: 0.0,
             depth_readback: false,
             overlay_pipeline_1x,
             xr_ui_pipeline,
-            // (OMSI_RENDER_CLOCK=<s>: the animations' clock starts that far on - offscreen
-            // stills of moving things, the windy trees, at different moments)
-            started: std::time::Instant::now()
-                .checked_sub(std::time::Duration::from_secs_f64(
-                    omsi_cfg::flags::OMSI_RENDER_CLOCK
-                        .var()
-                        .and_then(|v| v.trim().parse::<f64>().ok())
-                        .filter(|s| s.is_finite() && *s >= 0.0)
-                        .unwrap_or(0.0),
-                ))
-                .unwrap_or_else(std::time::Instant::now),
+            started: render_clock_start(),
             tree_gust_drift: std::cell::Cell::new((glam::DVec2::ZERO, 0.0)),
             ao_sampler: ssao.sampler,
             ao_layout: ssao.layout,
             ao_buf: ssao.buf,
             prepass_pipelines: prepass.pipelines,
+            solid_depth_pipelines: prepass.solid,
             temporal_pipes,
             temporal: None,
             temporal_failed: false,
             temporal_window: false,
+            nightmap_glow: 0.0,
             temporal_kept: None,
             upscaler_retry: None,
             upscaler_retried: false,
@@ -1145,8 +1236,9 @@ impl Renderer {
             material_layout: scene.material_layout,
             pass: passes.pass,
             hdr_pass: passes.hdr_pass,
+            dry_shading: passes.dry_shading,
             hdr_eye_pass: passes.hdr_eye_pass,
-            eye_pipeline_kit,
+            eye_pipeline_kit: passes.eye_pipeline_kit,
             reflection_pass: passes.reflection_pass,
             overlay_pipeline: overlays.pipeline,
             overlay_layout: overlays.layout,
@@ -1174,14 +1266,17 @@ impl Renderer {
                 let workers = std::thread::available_parallelism()
                     .map(|n| n.get() / 2)
                     .unwrap_or(2)
-                    .clamp(2, 8);
+                    .clamp(2, worker_limit);
                 rayon::ThreadPoolBuilder::new()
                     .num_threads(workers)
                     .thread_name(|i| format!("omsi-render-{i}"))
                     .build()
                     .ok()
             },
+            cull_restrict: None,
             pending_meshes: Default::default(),
+            pending_skin: Default::default(),
+            skin_pipelines: std::cell::OnceCell::new(),
             freed: std::cell::OnceCell::new(),
             rt,
             mesh_pages: false,
@@ -1253,4 +1348,46 @@ fn new_view_history() -> ViewHistory {
         object_sizes: Default::default(),
         object_sizes_scratch: Default::default(),
     }
+}
+
+/// When the animations' clock starts: now, or `OMSI_RENDER_CLOCK=<s>` that far back -
+/// offscreen stills of moving things, the windy trees, at different moments.
+fn render_clock_start() -> std::time::Instant {
+    std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs_f64(
+            omsi_cfg::flags::OMSI_RENDER_CLOCK
+                .var()
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|s| s.is_finite() && *s >= 0.0)
+                .unwrap_or(0.0),
+        ))
+        .unwrap_or_else(std::time::Instant::now)
+}
+
+fn new_gpu_errors(errors: pipelines::errors::ErrorFlags) -> GpuErrors {
+    GpuErrors {
+        gpu_error: errors.gpu_error,
+        rt_error: errors.rt_error,
+        out_of_memory: errors.out_of_memory,
+        device_lost: errors.device_lost,
+        refused_submits: errors.refused_submits,
+        rejected: Default::default(),
+    }
+}
+
+fn build_puddle_pipelines(
+    device: &wgpu::Device,
+    scene: &pipelines::scene::SceneBase,
+    options: &RenderOptions,
+    enhanced: bool,
+) -> Option<puddles::Pipelines> {
+    pipelines::passes::reflections_wanted(options).then(|| {
+        puddles::Pipelines::new(
+            device,
+            &scene.shader,
+            &scene.camera_layout,
+            &scene.material_layout,
+            enhanced,
+        )
+    })
 }

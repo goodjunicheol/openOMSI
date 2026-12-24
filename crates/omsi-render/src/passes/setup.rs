@@ -8,11 +8,38 @@ const AO_PREPASS_REACH: f32 = 250.0;
 /// Whether the frame needs the copy of the clean picture the rain films look through. A
 /// film washed on by the wipers is shown even when the weather is dry: without the copy it
 /// has only the sky's irradiance to draw and paints the pane as a pale rectangle (#4222).
-pub(crate) fn glass_picture_needed(rain: f32, wetness: f32, active_film: bool) -> bool {
-    rain > 0.001 || wetness > 0.02 || active_film
+/// The classic pictures read it in the films alone: with none shown (a snowfall, whose films
+/// are snow panes) it only cost a full-reach prepass, a scaled target and its copy.
+pub(crate) fn glass_picture_needed(
+    rain: f32,
+    wetness: f32,
+    active_film: bool,
+    enhanced: bool,
+) -> bool {
+    active_film || (enhanced && (rain > 0.001 || wetness > 0.02))
 }
 
 impl Renderer {
+    fn frame_scene_target(
+        &mut self,
+        temporal_frame: bool,
+        scaled: bool,
+        width: u32,
+        height: u32,
+    ) -> Option<(wgpu::TextureView, wgpu::BindGroup)> {
+        if temporal_frame {
+            // (the picture goes into the upscaler's input, not into the render scale's target)
+            self.temporal
+                .as_ref()
+                .and_then(|d| d.targets.as_ref())
+                .map(|t| (t.color_view.clone(), t.color_bg.clone()))
+        } else if scaled {
+            Some(self.scale_target(width, height))
+        } else {
+            None
+        }
+    }
+
     /// The test hooks and the fallbacks after a GPU error. False: the device is gone and
     /// nothing is drawn.
     pub(crate) fn frame_hooks(
@@ -57,7 +84,7 @@ impl Renderer {
             && self.started.elapsed().as_secs_f32() > 3.0
         {
             // test hook for the fallback below
-            let _ = self.device.create_texture(&wgpu::TextureDescriptor {
+            let _ = self.device.tracked_texture(&wgpu::TextureDescriptor {
                 label: Some("invalid"),
                 size: wgpu::Extent3d {
                     width: 4,
@@ -100,10 +127,9 @@ impl Renderer {
         let refused = self
             .errors
             .refused_submits
-            .swap(0, std::sync::atomic::Ordering::Relaxed)
-            > 0;
+            .swap(0, std::sync::atomic::Ordering::Relaxed);
         let mut run = self.errors.rejected.get();
-        let verdict = run.frame(refused);
+        let verdict = run.frame_with_count(refused);
         self.errors.rejected.set(run);
         match verdict {
             crate::pipelines::errors::Rejected::Fine => {}
@@ -151,19 +177,19 @@ impl Renderer {
             exclude_texture,
             projection,
             second_eye,
+            main_view,
+            cull_candidates,
         } = a;
         // render origin: the camera position rounded to 100 m, kept while the camera stays near it
         if (camera.position - scene.render_origin).abs().max_element() > 200.0 {
             self.set_render_origin(scene, (camera.position / 100.0).floor() * 100.0);
         }
         let ro = scene.render_origin;
-        // The window's 3D picture may be drawn smaller and scaled up to it (render scale):
-        // from here on `width` and `height` are the size of the picture, `full_*` the
-        // window's (the HUD is drawn at that size). Mirrors keep their own size.
+        // The window's 3D picture may be drawn smaller (render scale): `width`/`height` are the
+        // picture's size, `full_*` the window's (HUD); mirrors keep their own size.
         let (full_w, full_h) = (width, height);
         // With temporal upscaling the window's picture (only it: no mirror, headset eye or
-        // texture) is drawn at the size the upscaler asks for, and the upscaler does what FXAA
-        // and the render scale would
+        // texture) is drawn at the upscaler's size; it does what FXAA and the render scale would
         let temporal_frame = with_overlays
             && projection.is_none()
             && self.temporal_window
@@ -201,32 +227,15 @@ impl Renderer {
             && self.options.msaa <= 1
             && !(lighting.enhanced && self.hdr_pass.is_some() && !env.no_enhanced)
             && !env.no_fxaa;
+        let blur = self.driving_blur_amount(with_overlays && projection.is_none());
         // Rain films are drawn after copying the clean current-frame scene. Classic
         // graphics need a sampleable scene target too, even without puddles or scaling.
         let enhanced_view = lighting.enhanced && self.hdr_pass.is_some() && !env.no_enhanced;
+        let glass_film = scene.has_film() || lighting.glass_frost > 0.001;
         let glass_on = with_overlays
             && scene.glass_slot.is_some()
-            && glass_picture_needed(lighting.rain, lighting.wetness, scene.has_film())
+            && glass_picture_needed(lighting.rain, lighting.wetness, glass_film, enhanced_view)
             && !env.no_glass_picture;
-        let scaled = (width, height) != (full_w, full_h)
-            || vanilla_fxaa
-            || (glass_on && !enhanced_view)
-            || temporal_frame;
-        let scene_target: Option<(wgpu::TextureView, wgpu::BindGroup)> = if temporal_frame {
-            // (the picture goes into the upscaler's input, not into the render scale's target)
-            self.temporal
-                .as_ref()
-                .and_then(|d| d.targets.as_ref())
-                .map(|t| (t.color_view.clone(), t.color_bg.clone()))
-        } else if scaled {
-            Some(self.scale_target(width, height))
-        } else {
-            None
-        };
-        let aspect = self
-            .texture_aspect
-            .unwrap_or(width as f32 / height.max(1) as f32);
-        let cam_rel = (camera.position - ro).as_vec3();
         // The mirrors are drawn with the plain shading even in Enhanced: a mirror has no depth
         // prepass (sized for the window), so every layer of its picture runs the enhanced shader
         // - 12.7 ms of GPU time for one 256-pixel mirror against 5.8 ms for the whole window on a
@@ -257,8 +266,22 @@ impl Renderer {
             && scene.materials.iter().any(|m| m.uniform.params2[2] > 0.0)
             && debug_view() == 0.0
             && !env.no_puddle_reflections;
-        let reflection_frame = !enhanced && puddles_wanted && self.reflection_pass.is_some();
+        // (asked for by every classic picture, so that it is there when the rain comes)
+        let reflection_frame =
+            !enhanced && with_overlays && self.reflections().is_some() && puddles_wanted;
         let masked_frame = enhanced || reflection_frame;
+        // (the classic picture with the puddles' reflections has its films drawn on its own
+        // HDR target and copied from there: the window takes it straight from its present)
+        let scaled = (width, height) != (full_w, full_h)
+            || vanilla_fxaa
+            || (glass_on && !masked_frame)
+            || temporal_frame
+            || blur > 0.0;
+        let scene_target = self.frame_scene_target(temporal_frame, scaled, width, height);
+        let aspect = self
+            .texture_aspect
+            .unwrap_or(width as f32 / height.max(1) as f32);
+        let cam_rel = (camera.position - ro).as_vec3();
         let eye = LightEye {
             cam_rel,
             view_proj: projection.is_none().then(|| camera.view_proj(aspect, ro)),
@@ -270,11 +293,7 @@ impl Renderer {
             level: self
                 .options
                 .light_shadows
-                .min(if self.shadows.lamp_atlas.has_cubes() {
-                    2
-                } else {
-                    1
-                }),
+                .min(1 + u8::from(self.shadows.lamp_atlas.has_cubes())),
         };
         let (grid, lamp_shadows) = self.prepare_lights(
             scene,
@@ -289,6 +308,7 @@ impl Renderer {
                 && projection.is_none()
                 && self.shadows.shadow_pipelines.len() > 6,
         );
+        let sun_glow = self.sun_glow_frame(enhanced, with_overlays && !xr_view, exclude_texture);
         self.prepare_coronas(
             scene,
             lighting.night,
@@ -296,10 +316,13 @@ impl Renderer {
                 .inside
                 .as_ref()
                 .filter(|v| point_in_vehicle_box(camera.position, v)),
+            sun_glow,
         );
         // (the mirrors draw no smoke, see `encode_main_late`)
         if exclude_texture.is_none() {
-            self.prepare_smoke(scene, camera.position);
+            // (the mirrors' smoke, when they have any, is this one: then none is left out)
+            let seen = eye.view_proj.filter(|_| !self.options.mirror_particles);
+            self.prepare_smoke(scene, camera.position, seen);
         }
         // ambient occlusion only for the real picture, not for the mirrors
         // Enhanced+: the window's picture traces its sun shadow and ambient occlusion (not the
@@ -312,7 +335,7 @@ impl Renderer {
         let ao_on = with_overlays
             && self.rt.is_none()
             && self.options.ssao
-            && self.ssao_pipeline.is_some()
+            && self.plain_ssao_pipeline.is_some()
             && !env.no_ao;
         // the enhanced path's shading is costly: the depth prepass keeps it to the visible
         // surface (without multisampling, see `share_depth`)
@@ -430,12 +453,15 @@ impl Renderer {
             exclude_texture,
             projection,
             second_eye,
+            main_view,
+            cull_candidates,
             ro,
             full_w,
             temporal_frame,
             width,
             height,
             vanilla_fxaa,
+            motion_blur: blur,
             glass_on,
             scaled,
             scene_target,
@@ -448,6 +474,8 @@ impl Renderer {
             enhanced,
             puddles_wanted,
             reflection_frame,
+            dry: crate::pipelines::dry::dry_frame(lighting, enhanced),
+            rainy: crate::pipelines::dry::rainy_frame(lighting, enhanced),
             masked_frame,
             grid,
             lamp_shadows,
@@ -458,88 +486,29 @@ impl Renderer {
             prepass_reach,
             dt,
             overlays,
+            sun_glow,
         }
     }
 
-    /// The camera's uniforms (and the light maps' place), the ray tracing's preparation,
-    /// the lamps' light on the view and the sky. Returns the view-projection matrix, the
-    /// uniform and whether the reflection probe is redrawn this frame.
-    pub(crate) fn frame_uniforms(
-        &mut self,
-        scene: &Scene,
-        f: &FrameCtx,
-        sh: &ShadowPlan,
-        clock: &mut StageClock,
-    ) -> (Mat4, CameraUniform, bool) {
-        let (camera, lighting, ro, cam_rel, aspect) =
-            (f.camera, f.lighting, f.ro, f.cam_rel, f.aspect);
-        let (enhanced, lead_view, rt_frame, ao_on, glass_on, shadows) = (
-            f.enhanced,
-            f.lead_view,
-            f.rt_frame,
-            f.ao_on,
-            f.glass_on,
-            sh.shadows,
-        );
-        let lamp_shadows = &f.lamp_shadows;
-        // The lamps' matrices: the window's frame draws the tiles and keeps what it drew them
-        // with; a mirror's picture looks the same tiles up, as it looks the sun's cascades up.
-        let lamp_mats: Vec<Mat4> = if f.with_overlays && f.projection.is_none() {
-            let m: Vec<Mat4> = (0..LAMP_SHADOWS)
-                .map(|k| {
-                    lamp_shadows
-                        .iter()
-                        .find(|l| l.slot == k)
-                        .map_or(Mat4::ZERO, |l| l.view_proj())
-                })
-                .collect();
-            self.shadows.lamp_matrices.borrow_mut().clone_from(&m);
-            m
-        } else {
-            self.shadows.lamp_matrices.borrow().clone()
-        };
-        let vp_mat = f
-            .projection
-            .map(|p| {
-                p * Mat4::look_to_rh(
-                    (camera.position - ro).as_vec3(),
-                    camera.forward(),
-                    camera.up(),
-                )
-            })
-            .unwrap_or_else(|| camera.view_proj(aspect, ro));
-        // (temporal upscaling: the projection moved by this frame's sub-pixel offset)
-        self.temporal_pending = None;
-        let vp_mat = if f.temporal_frame {
-            self.temporal_jitter(scene, f, vp_mat)
-        } else {
-            vp_mat
-        };
-        // the last frame's picture for the bounced light, found again under this frame's view
-        if lead_view {
-            let size = (f.width, f.height);
-            self.tone.bounce_reproj =
-                if crate::lighting::bounce_wanted(ao_on, enhanced, self.street_light()) {
-                    let view = Mat4::look_to_rh(cam_rel, camera.forward(), camera.up());
-                    crate::lighting::bounce_history(
-                        self.tone.bounce_prev,
-                        view,
-                        ro,
-                        size,
-                        cam_rel,
-                        camera.forward(),
-                        f.dt,
-                    )
-                } else {
-                    (Mat4::ZERO.to_cols_array_2d(), 0.0)
-                };
-            self.tone.bounce_prev = crate::lighting::bounce_wanted(
-                ao_on,
-                enhanced,
-                self.street_light(),
-            )
-            .then_some((vp_mat, ro, size, cam_rel, camera.forward()));
+    /// Write `bytes` at `at` of `buf` unless they are the last ones written there (`sent`):
+    /// each write costs wgpu a staging buffer.
+    pub(crate) fn write_changed(
+        &self,
+        buf: &wgpu::Buffer,
+        at: u64,
+        bytes: &[u8],
+        sent: &std::cell::RefCell<Vec<u8>>,
+    ) {
+        let mut sent = sent.borrow_mut();
+        if *sent != bytes {
+            self.queue.write_buffer(buf, at, bytes);
+            sent.clear();
+            sent.extend_from_slice(bytes);
         }
+    }
+
+    /// Where the tile light maps and the snow tracks lie, and the plain picture's sky.
+    fn write_place_uniforms(&self, lighting: &Lighting, ro: DVec3, enhanced: bool) {
         // where the tile light maps lie, relative to the render origin
         {
             let (lx, ly, side) = self.lights.lm_place.get();
@@ -549,8 +518,12 @@ impl Renderer {
                 side as f32,
                 if side > 0.0 { 1.0 } else { 0.0 },
             ];
-            self.queue
-                .write_buffer(&self.lights.lm_uniform, 0, bytemuck::cast_slice(&v));
+            self.write_changed(
+                &self.lights.lm_uniform,
+                0,
+                bytemuck::cast_slice(&v),
+                &self.places_sent[0],
+            );
         }
         {
             let v = &lighting.vanilla_sky;
@@ -573,8 +546,12 @@ impl Renderer {
                     .extend(crate::lighting::MOON_RADIUS)
                     .to_array(),
             };
-            self.queue
-                .write_buffer(&self.sky.vanilla_sky_buf, 0, bytemuck::bytes_of(&u));
+            self.write_changed(
+                &self.sky.vanilla_sky_buf,
+                0,
+                bytemuck::bytes_of(&u),
+                &self.places_sent[1],
+            );
         }
         // the snow track field: the render origin modulo its side (it wraps around the
         // world), and how the roads' snow stands (road_snow.wgsl)
@@ -598,10 +575,39 @@ impl Renderer {
                     0.0
                 },
             ];
-            self.queue
-                .write_buffer(&self.lights.snow_track_uniform, 0, bytemuck::cast_slice(&v));
+            self.write_changed(
+                &self.lights.snow_track_uniform,
+                0,
+                bytemuck::cast_slice(&v),
+                &self.places_sent[2],
+            );
         }
-        let cu = CameraUniform {
+    }
+
+    fn camera_uniform(
+        &self,
+        scene: &Scene,
+        f: &FrameCtx,
+        sh: &ShadowPlan,
+        vp_mat: Mat4,
+        lamp_mats: &[Mat4],
+    ) -> CameraUniform {
+        let (camera, lighting, ro, cam_rel) = (f.camera, f.lighting, f.ro, f.cam_rel);
+        let (enhanced, rt_frame, ao_on, glass_on, shadows) =
+            (f.enhanced, f.rt_frame, f.ao_on, f.glass_on, sh.shadows);
+        let lamp_shadows = &f.lamp_shadows;
+        // (the same pictures as take the window's sky, `sky_mirror_pipeline`)
+        let mirror = lighting.enhanced && !enhanced && !f.with_overlays && !f.env.no_enhanced;
+        let [sun_color, secondary, ambient, fog_color] = mirror
+            .then(|| self.mirror_light(lighting))
+            .flatten()
+            .unwrap_or([
+                lighting.sun_color,
+                lighting.secondary,
+                lighting.ambient,
+                lighting.fog_color,
+            ]);
+        CameraUniform {
             post: [
                 if enhanced { 1.0 } else { 0.0 },
                 lighting
@@ -634,17 +640,12 @@ impl Renderer {
                 .normalize()
                 .extend(lighting.sun_intensity)
                 .to_array(),
-            ambient: lighting
-                .ambient
-                .extend(lighting.snow.clamp(0.0, 1.0))
-                .to_array(),
-            fog: lighting.fog_color.extend(lighting.fog_density).to_array(),
-            sun_color: lighting
-                .sun_color
+            ambient: ambient.extend(lighting.snow.clamp(0.0, 1.0)).to_array(),
+            fog: fog_color.extend(lighting.fog_density).to_array(),
+            sun_color: sun_color
                 .extend(lighting.night_maps.unwrap_or(lighting.night))
                 .to_array(),
-            sky_color: lighting
-                .secondary
+            sky_color: secondary
                 .extend(if lighting.classic && !enhanced {
                     1.0
                 } else {
@@ -662,7 +663,7 @@ impl Renderer {
                 lighting.cloud_density,
                 lighting.cloud_offset[0],
                 lighting.cloud_offset[1],
-                // (2: the traced lighting, full size, see `ao_at`)
+                // (1: half-size AO, 1.25: quarter-size AO, 2/3: traced lighting)
                 if rt_frame
                     && self.options.rt_gi
                     && self.rt.as_ref().is_some_and(|r| r.gi_view().is_some())
@@ -670,6 +671,8 @@ impl Renderer {
                     3.0
                 } else if rt_frame {
                     2.0
+                } else if ao_on && self.targets.ao.as_ref().is_some_and(|ao| ao.divisor == 4) {
+                    1.25
                 } else if ao_on {
                     1.0
                 } else {
@@ -713,18 +716,22 @@ impl Renderer {
                 None => [0.0; 4],
             },
             inside_b: match lighting.inside {
-                Some((_, h, bb)) => [
-                    (h as f32).to_radians().cos(),
-                    bb[0] * 0.5,
-                    bb[1] * 0.5,
-                    bb[2] * 0.5,
-                ],
+                Some((_, h, bb)) => {
+                    let bb = lighting.inside_glass.unwrap_or(bb);
+                    [
+                        (h as f32).to_radians().cos(),
+                        bb[0] * 0.5,
+                        bb[1] * 0.5,
+                        bb[2] * 0.5,
+                    ]
+                }
                 None => [1.0, 0.0, 0.0, 0.0],
             },
             inside_c: match lighting.inside {
                 Some(v @ (_, _, bb)) => {
                     let block = !f.env.no_own_vehicle_lamp_block
                         && point_in_vehicle_box(camera.position, &v);
+                    let bb = lighting.inside_glass.unwrap_or(bb);
                     [bb[3], bb[4], bb[5], if block { 2.0 } else { 1.0 }]
                 }
                 None => [0.0; 4],
@@ -802,24 +809,93 @@ impl Renderer {
                 lighting.road_glare.clamp(0.0, 2.0),
                 lighting.air_temp.clamp(-40.0, 45.0),
             ],
+            glass: glass_uniform(lighting),
             spot: classic_spot(&scene.lights, ro),
+            ground: ground_flag(lighting.enhanced, lighting.ground_bump),
+        }
+    }
+
+    /// The camera's uniforms (and the light maps' place), the ray tracing's preparation,
+    /// the lamps' light on the view and the sky. Returns the view-projection matrix, the
+    /// uniform and whether the reflection probe is redrawn this frame.
+    pub(crate) fn frame_uniforms(
+        &mut self,
+        scene: &Scene,
+        f: &FrameCtx,
+        sh: &ShadowPlan,
+        clock: &mut StageClock,
+    ) -> (Mat4, CameraUniform, bool) {
+        let (camera, lighting, ro, cam_rel, aspect) =
+            (f.camera, f.lighting, f.ro, f.cam_rel, f.aspect);
+        let (enhanced, lead_view, rt_frame, ao_on) = (f.enhanced, f.lead_view, f.rt_frame, f.ao_on);
+        let lamp_shadows = &f.lamp_shadows;
+        // The lamps' matrices: the window's frame draws the tiles and keeps what it drew them
+        // with; a mirror's picture looks the same tiles up, as it looks the sun's cascades up.
+        let lamp_mats: Vec<Mat4> = if f.with_overlays && f.projection.is_none() {
+            let m: Vec<Mat4> = (0..LAMP_SHADOWS)
+                .map(|k| {
+                    lamp_shadows
+                        .iter()
+                        .find(|l| l.slot == k)
+                        .map_or(Mat4::ZERO, |l| l.view_proj())
+                })
+                .collect();
+            self.shadows.lamp_matrices.borrow_mut().clone_from(&m);
+            m
+        } else {
+            self.shadows.lamp_matrices.borrow().clone()
         };
+        let vp_mat = f
+            .projection
+            .map(|p| {
+                p * Mat4::look_to_rh(
+                    (camera.position - ro).as_vec3(),
+                    camera.forward(),
+                    camera.up(),
+                )
+            })
+            .unwrap_or_else(|| camera.view_proj(aspect, ro));
+        // (temporal upscaling: the projection moved by this frame's sub-pixel offset)
+        self.temporal_pending = None;
+        let vp_mat = if f.temporal_frame {
+            self.temporal_jitter(scene, f, vp_mat)
+        } else {
+            vp_mat
+        };
+        // the last frame's picture for the bounced light, found again under this frame's view
+        if lead_view {
+            let size = (f.width, f.height);
+            self.tone.bounce_reproj =
+                if crate::lighting::bounce_wanted(ao_on, enhanced, self.street_light()) {
+                    let view = Mat4::look_to_rh(cam_rel, camera.forward(), camera.up());
+                    crate::lighting::bounce_history(
+                        self.tone.bounce_prev,
+                        view,
+                        ro,
+                        size,
+                        cam_rel,
+                        camera.forward(),
+                        f.dt,
+                    )
+                } else {
+                    (Mat4::ZERO.to_cols_array_2d(), 0.0)
+                };
+            self.tone.bounce_prev = crate::lighting::bounce_wanted(
+                ao_on,
+                enhanced,
+                self.street_light(),
+            )
+            .then_some((vp_mat, ro, size, cam_rel, camera.forward()));
+        }
+        self.write_place_uniforms(lighting, ro, enhanced);
+        let cu = self.camera_uniform(scene, f, sh, vp_mat, &lamp_mats);
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cu));
-        if let Some(m) = sh.precip {
+        if let Some(m) = sh.precip.and_then(RoofMap::drawn) {
             self.write_precip_camera(&cu, m);
         }
         if rt_frame {
-            let proj = Mat4::perspective_rh(
-                camera.fov_deg.to_radians(),
-                aspect,
-                camera.depth_far(),
-                camera.near,
-            );
-            self.prepare_ray_tracing(
-                scene, camera, lighting, vp_mat, proj, f.width, f.height, f.dt, f.grid,
-            );
-            clock.stage(self, "ray tracing", "mirror.ray tracing");
+            self.prepare_frame_rt(scene, f, vp_mat, clock);
         }
         // (a mirror takes the window's light - its own call would move the exposure on -
         // unless it comes before the window's first frame)
@@ -890,6 +966,50 @@ impl Renderer {
         self.vehicle_dirt_for_view(lighting, ro, whole, !enhanced, lead_view);
         (vp_mat, cu, probe_redraw)
     }
+
+    fn prepare_frame_rt(
+        &mut self,
+        scene: &Scene,
+        f: &FrameCtx<'_>,
+        vp_mat: Mat4,
+        clock: &mut StageClock,
+    ) {
+        let proj = Mat4::perspective_rh(
+            f.camera.fov_deg.to_radians(),
+            f.aspect,
+            f.camera.depth_far(),
+            f.camera.near,
+        );
+        self.prepare_ray_tracing(
+            scene,
+            f.camera,
+            f.lighting,
+            vp_mat,
+            proj,
+            f.width,
+            f.height,
+            f.dt,
+            f.grid,
+            f.temporal_frame,
+        );
+        clock.stage(self, "ray tracing", "mirror.ray tracing");
+    }
+}
+
+/// The camera uniform's `glass`: how much frost the cabin's air has grown on the player's
+/// panes, and how far its defroster has cleared the windscreen.
+fn glass_uniform(lighting: &crate::Lighting) -> [f32; 4] {
+    [
+        lighting.glass_frost.clamp(0.0, 1.0),
+        lighting.glass_defrost.clamp(0.0, 1.0),
+        0.0,
+        0.0,
+    ]
+}
+
+/// The camera uniform's `ground`: x is on only for the Enhanced `ground_bump` option.
+fn ground_flag(enhanced: bool, bump: bool) -> [f32; 4] {
+    [(enhanced && bump) as u8 as f32, 0.0, 0.0, 0.0]
 }
 
 /// The camera uniform's `spot`: the player's `[spotlight]`, the one classic player spot

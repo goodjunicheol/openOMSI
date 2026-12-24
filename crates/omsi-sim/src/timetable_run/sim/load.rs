@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// Every file the depot groups list, read once each on the worker pool.
+fn depot_types<T: Send>(
+    root: &Path,
+    lists: &omsi_map::AiLists,
+    load: impl Fn(&Path) -> T + Sync,
+) -> HashMap<PathBuf, T> {
+    use rayon::prelude::*;
+    let files: HashSet<PathBuf> = (lists.groups.iter().filter(|g| g.is_depot))
+        .flat_map(|g| &g.typgroups)
+        .map(|tg| omsi_cfg::resolve_path(root, &tg.file))
+        .collect();
+    let files: Vec<PathBuf> = files.into_iter().collect();
+    files
+        .into_par_iter()
+        .map(|p| {
+            let t = load(&p);
+            (p, t)
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .collect()
+}
+
 impl ScheduleSim {
     /// `clock` gives the date: tours carry a validity mask (bits 0-6 Monday…Sunday, 7 public
     /// holiday, 8 school holidays, 9 school days) that selects which run today.
@@ -69,6 +92,7 @@ impl ScheduleSim {
                             tour: tour.number.clone(),
                             mask,
                             spawned: false,
+                            one_off: false,
                             yesterday: false,
                         };
                         // (a trip after 24:00 runs in the early hours of the next day as
@@ -124,17 +148,18 @@ impl ScheduleSim {
         let mut warned: HashSet<String> = HashSet::new();
         let mut hof_cache: HashMap<(PathBuf, String), Option<Arc<omsi_vehicle::Hof>>> =
             HashMap::new();
+        let load_ai = |path: &Path| {
+            VehicleType::load_ai(root, path)
+                .map(Arc::new)
+                .map_err(|e| log::debug!("{}: {e}", path.display()))
+                .ok()
+        };
         // a bus file several depots (or typgroups) list is one type: loaded once
-        let mut loaded: HashMap<PathBuf, Option<Arc<VehicleType>>> = HashMap::new();
-        let mut load = |path: &std::path::Path| -> Result<Arc<VehicleType>, String> {
+        let mut loaded = depot_types(root, world.ailists(), load_ai);
+        let mut load = |path: &Path| -> Result<Arc<VehicleType>, String> {
             loaded
                 .entry(path.to_path_buf())
-                .or_insert_with(|| {
-                    VehicleType::load_ai(root, path)
-                        .map(Arc::new)
-                        .map_err(|e| log::debug!("{}: {e}", path.display()))
-                        .ok()
-                })
+                .or_insert_with(|| load_ai(path))
                 .clone()
                 .ok_or_else(|| "could not be loaded".to_string())
         };
@@ -146,9 +171,8 @@ impl ScheduleSim {
                     let path = omsi_cfg::resolve_path(root, &tg.file);
                     match load(&path) {
                         Ok(t) => {
-                            let hof = g
-                                .hof
-                                .as_ref()
+                            // (the type's own depot file, chosen on the AI lists page, #3650)
+                            let hof = (tg.hof.as_ref().or(g.hof.as_ref()))
                                 .and_then(|h| depot_file(&mut hof_cache, t.def.dir(), h));
                             vehicles.push((t, tg.entries.clone(), hof));
                         }
@@ -295,7 +319,6 @@ impl ScheduleSim {
             day_bits: (day_bit, school_bit),
             yesterday_bits: (0, 0),
             night_twin,
-            next_day_bit: 1 << ((clock.weekday() + 1) % 7),
             day_base: 0.0,
             date_clock: clock.clone(),
             car_use,
@@ -451,21 +474,14 @@ impl ScheduleSim {
         }
     }
 
-    /// Whether a tour is offered on the current day (the lists of lines and tours): its day
-    /// mask has the day (and school day or holiday), or - for a night tour with trips after
-    /// 24:00 - the next day's weekday, as the night belongs to both, or the day before's
-    /// (its trips after midnight run today, #1576).
+    /// Whether a tour can be offered for this date: today's tours start on their
+    /// own operating day, and yesterday's may still have trips after midnight.
     pub fn tour_available(&self, tour: &omsi_timetable::Tour) -> bool {
         self.tour_today(tour) || self.tour_from_yesterday(tour)
     }
 
     pub fn tour_today(&self, tour: &omsi_timetable::Tour) -> bool {
-        let m = tour.extra.trim().parse::<i32>().unwrap_or(1023);
-        if m & self.day_bits.0 != 0 && m & self.day_bits.1 != 0 {
-            return true;
-        }
-        let night = tour.trips.iter().any(|t| t.departure >= 24.0 * 60.0);
-        night && m & self.next_day_bit != 0 && m & self.day_bits.1 != 0
+        self.tour_runs_on(tour, self.day_bits)
     }
 
     pub fn tour_from_yesterday(&self, tour: &omsi_timetable::Tour) -> bool {
@@ -491,9 +507,14 @@ impl ScheduleSim {
         day_bits(&self.calendar, &c)
     }
 
-    /// Whether departure `i`'s tour runs on the current day.
+    /// Whether departure `i`'s tour runs on the current day. A one-off departure (a plugin's
+    /// `spawn_on_trip`) runs only while its bus is on the road: it is no daily service, so
+    /// the stop boards do not keep showing it after the bus is gone, or on the next days.
     pub(super) fn runs(&self, i: usize) -> bool {
         let d = &self.departures[i];
+        if d.one_off {
+            return self.car_departure.values().any(|&j| j == i);
+        }
         let bits = if d.yesterday {
             self.yesterday_bits
         } else {
@@ -563,7 +584,6 @@ impl ScheduleSim {
         self.day = date;
         self.day_bits = day_bits(&self.calendar, clock);
         self.yesterday_bits = self.yesterday_bits();
-        self.next_day_bit = 1 << ((clock.weekday() + 1) % 7);
         // (only when the clock runs on over midnight: set back, every bus went already)
         if forward {
             self.night_trips_to_yesterday();
@@ -585,7 +605,7 @@ impl ScheduleSim {
             }
             let mine = self.is_player_tour(i);
             let d = &mut self.departures[i];
-            if d.spawned && !mine {
+            if d.spawned && !d.one_off && !mine {
                 d.spawned = false;
                 n += 1;
             }
@@ -622,6 +642,20 @@ impl ScheduleSim {
             .map(|(id, _)| *id)
             .collect();
         (of(&[1, 4]), of(&[3]), holds)
+    }
+
+    /// The stops the trip `name` leaving at `departure` serves whoever wants them or not: its
+    /// first and last, and those its timetable marks so (`special_stops`).
+    pub fn stops_anyway(&self, name: &str, departure: f64) -> Vec<i64> {
+        let Some(i) = self.departures.iter().position(|d| {
+            (d.time - departure).abs() < 0.5 && self.data.trips[d.trip].is_named(name)
+        }) else {
+            return Vec::new();
+        };
+        let stations = trip_stations(&self.data.trips[self.departures[i].trip]);
+        let mut stops = self.special_stops(i).0;
+        stops.extend(stations.first().into_iter().chain(stations.last()));
+        stops
     }
 
     pub(super) fn times_of(&self, i: usize) -> &TripTimes {
@@ -719,5 +753,39 @@ mod clock_jump_tests {
         step_calendar(&mut clock, 400);
         step_calendar(&mut clock, -400);
         assert_eq!(clock.date_code(), 20240229);
+    }
+}
+
+#[cfg(test)]
+mod depot_type_tests {
+    use super::*;
+
+    #[test]
+    fn a_file_two_depots_list_is_read_once() {
+        let depot = |files: &[&str], is_depot| omsi_map::ailists::AiGroup {
+            is_depot,
+            typgroups: (files.iter())
+                .map(|f| omsi_map::ailists::AiTypGroup {
+                    file: f.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let lists = omsi_map::AiLists {
+            groups: vec![
+                depot(&["a.bus", "b.bus"], true),
+                depot(&["b.bus"], true),
+                depot(&["c.bus"], false),
+            ],
+            ..Default::default()
+        };
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        let types = depot_types(Path::new("/omsi"), &lists, |p| {
+            reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            p.to_path_buf()
+        });
+        assert_eq!((types.len(), reads.into_inner()), (2, 2));
+        assert!(types.iter().all(|(path, t)| path == t));
     }
 }

@@ -5,9 +5,10 @@ roughness, metalness and ambient occlusion maps for how a surface reflects light
 for modders who want to add these maps to buses, objects and splines.
 
 The maps are an addition. Content without them looks as it always did, and content with them
-still works in OMSI 2, which ignores the extra files. PBR maps are drawn by every renderer -
-Vanilla, Vanilla+, Enhanced and Enhanced+ - on every platform (see [Graphics](GRAPHICS.md) and
-[PBR in Vanilla and Vanilla+](#pbr-in-vanilla-and-vanilla) below).
+still works in OMSI 2, which ignores the extra files. PBR maps are drawn by Vanilla+, Enhanced and Enhanced+ (see [Graphics](GRAPHICS.md)
+and [PBR in Vanilla+](#pbr-in-vanilla) below). Vanilla uses the legacy lighting model,
+ignoring normal, height and ORM maps and metallic/roughness lighting factors. Authored diffuse
+colour, legacy specular highlights and environment maps remain available.
 
 ## Adding maps to a texture
 
@@ -17,7 +18,7 @@ suffix, as Substance, Blender, Materialize and similar tools export them.
 1. Take the texture the model uses, for example `Texture/bus.dds`.
 2. Export the maps with the same base name and a suffix from the table below, for example
    `Texture/bus_nn.png` and `Texture/bus_orm.png`.
-3. Start the game. Every renderer draws the maps; Enhanced and Enhanced+ add their HDR sky
+3. Start the game in Vanilla+, Enhanced or Enhanced+. Enhanced and Enhanced+ add their HDR sky
    probe, soft shadows and traced reflections.
 
 | Map | Suffixes | Values |
@@ -42,6 +43,23 @@ suffix, as Substance, Blender, Materialize and similar tools export them.
 > **Note:** The short suffixes are **doubled letters** (`_nn`, `_rr`, `_mm`, `_aa`, `_gg`). OMSI
 > mods already use single letters for other purposes (`_n` is often a night map), so a single
 > letter is never taken as a PBR map.
+
+## Ground, splines and crossings
+
+The same suffix table works on a spline's or a crossing's ground texture. For example, put
+`asphalt_nn.png` beside `asphalt.bmp` to give the road its own normal map. On terrain the map is
+read by the **Enhanced** and **Enhanced+** renderers just as on a bus: the green channel follows
+the suffix's convention (Direct3D green down, OpenGL green up), and a map whose green looks wrong
+can be renamed with `_gl` to invert it. A supplied normal or bump map always wins over generated relief.
+
+With the **Ground bump from texture** graphics option (`ground_bump`, off by default) an Enhanced
+renderer also gives the map's **terrain** that has **no** normal or bump map fine relief from the
+diffuse texture's own luminance: grit in soil and pale blades in grass become small slopes in the
+surface normal, so a low sun or a headlight picks them out. The slopes are taken one texel apart in
+the tiled picture and are clamped, so a hard-edged texture cannot tip the ground over. There is no
+extra file for a map maker to supply for this path. A uniform picture has no gradient and keeps its
+flat normal, and the classic renderers keep the original flat ground. This generated relief applies
+only to terrain; road splines and crossings need a supplied normal map to get the same detail.
 
 ### Size and memory
 
@@ -164,7 +182,6 @@ filament
 - Export at the diffuse texture's resolution, or half of it.
 - Prefer one packed `_orm` file to three separate maps: one file is read instead of three.
 - Check the green channel of a normal map. If dents look like bumps, add or remove `_gl`.
-- To import a model with PBR materials, see [Importing models](MAPPER_MODELS.md).
 
 ## What the maps do
 
@@ -225,10 +242,14 @@ sends a ray along its GGX lobe, and the rays are gathered over frames and neighb
 A rough surface gets a blurred reflection of the real street; glass, chrome or a wet road gets a
 sharp one, each as strong as its Fresnel term says.
 
-## PBR in Vanilla and Vanilla+
+## PBR in Vanilla+
 
-Vanilla and Vanilla+ draw PBR content with the same metal/roughness model, inside OMSI 2's
-lighting. A material without PBR maps or factors is drawn exactly as before, so stock content
+Vanilla+ draws PBR content with the metal/roughness model, inside OMSI 2's lighting.
+Vanilla ignores this lighting model, including PBR normal/height maps and ORM; its base-colour
+factor is retained as ordinary diffuse colour, and legacy envmap, bump and specular stay intact.
+A fixed Vanilla gameplay session skips discovery, decoding and upload of PBR maps;
+restart in Vanilla+ or Enhanced to use them. The legacy bump and environment textures
+and diffuse base-colour factors remain available. A material without PBR maps or factors is drawn exactly as before, so stock content
 keeps the OMSI 2 look.
 
 - **Normal map:** bends the normal for the sun, the light from above, the map's lamps and the

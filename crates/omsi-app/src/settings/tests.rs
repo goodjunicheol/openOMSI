@@ -1,6 +1,46 @@
 use super::Settings;
 
 #[test]
+fn traffic_schedule_defaults_to_neutral_and_closes_at_midnight() {
+    assert_eq!(
+        Settings::traffic_density_curve_from_text(""),
+        vec![
+            (0.0, 1.0),
+            (6.0, 1.0),
+            (9.0, 1.0),
+            (15.0, 1.0),
+            (18.0, 1.0),
+            (24.0, 1.0)
+        ]
+    );
+}
+
+#[test]
+fn traffic_schedule_reads_and_bounds_percentages() {
+    assert_eq!(
+        Settings::traffic_density_curve_from_text(
+            "ai_traffic_00=250\nai_traffic_06=not-a-number\nai_traffic_09=400%"
+        ),
+        vec![
+            (0.0, 2.5),
+            (6.0, 1.0),
+            (9.0, 3.0),
+            (15.0, 1.0),
+            (18.0, 1.0),
+            (24.0, 2.5)
+        ]
+    );
+}
+
+#[test]
+fn selected_frame_limit_round_trips_into_game_settings() {
+    let mut ui = omsi_launcher_lib::settings_from_text(None);
+    ui["max_fps"] = serde_json::json!(30);
+    let saved = omsi_launcher_lib::settings_to_text(&ui, None);
+    assert_eq!(Settings::from_text_for_platform(&saved, true).max_fps, 30);
+}
+
+#[test]
 fn fsr1_menu_settings_round_trip_into_renderer() {
     let mut ui = omsi_launcher_lib::settings_from_text(None);
     assert_eq!(ui["upscaler"], "default");
@@ -131,6 +171,44 @@ fn mobile_door_mode_defaults_and_round_trips() {
         omsi_launcher_lib::settings_from_text(Some(&saved))["touch_door_mode"],
         "direct"
     );
+}
+
+#[test]
+fn on_foot_touch_hud_defaults_off_and_round_trips() {
+    assert!(!Settings::default().touch_on_foot_hud);
+    assert!(Settings::from_text("touch_on_foot_hud=1\n").touch_on_foot_hud);
+    assert!(!Settings::from_text("touch_on_foot_hud=nonsense\n").touch_on_foot_hud);
+    let on = Settings {
+        touch_on_foot_hud: true,
+        ..Default::default()
+    };
+    assert!(Settings::from_text(&on.to_text()).touch_on_foot_hud);
+    let mut launcher = omsi_launcher_lib::settings_from_text(None);
+    assert_eq!(launcher["touch_on_foot_hud"], false);
+    launcher["touch_on_foot_hud"] = serde_json::json!(true);
+    let saved = omsi_launcher_lib::settings_to_text(&launcher, None);
+    assert!(Settings::from_text(&saved).touch_on_foot_hud);
+    assert_eq!(
+        omsi_launcher_lib::settings_from_text(Some(&saved))["touch_on_foot_hud"],
+        true
+    );
+}
+
+/// The texture memory saver is off unless the file turns it on, and the launcher writes it.
+#[test]
+fn the_texture_memory_saver_is_off_until_turned_on() {
+    assert!(!Settings::from_text("msaa=2\n").texture_vram_saver);
+    let on = Settings {
+        texture_vram_saver: true,
+        ..Default::default()
+    };
+    assert_eq!(Settings::from_text(&on.to_text()), on);
+    let launcher = omsi_launcher_lib::settings_from_text(Some("texture_vram_saver=1\n"));
+    let text = omsi_launcher_lib::settings_to_text(&launcher, None);
+    assert!(Settings::from_text(&text).texture_vram_saver);
+    let text =
+        omsi_launcher_lib::settings_to_text(&omsi_launcher_lib::settings_from_text(None), None);
+    assert!(!Settings::from_text(&text).texture_vram_saver);
 }
 
 /// DXT/BC on the GPU: on unless the file says off; the launcher and the game start
@@ -319,6 +397,44 @@ fn the_radio_effects_are_off_at_first_and_kept() {
     assert_eq!(again.radio_fx, s.radio_fx);
 }
 
+/// The announcement volume (#4402) is full at first, kept through a save and held to 0..1.
+#[test]
+fn the_announcement_volume_is_full_at_first_and_kept() {
+    assert_eq!(super::Settings::default().vol_announce, 1.0);
+    let s = super::Settings::from_text("vol_announce=0.35\n");
+    assert_eq!(s.vol_announce, 0.35);
+    assert_eq!(super::Settings::from_text(&s.to_text()).vol_announce, 0.35);
+    assert_eq!(
+        super::Settings::from_text("vol_announce=3\n").vol_announce,
+        1.0
+    );
+    let mut launcher = omsi_launcher_lib::settings_from_text(Some("vol_announce=0.4\n"));
+    assert_eq!(launcher["vol_announce"], 0.4);
+    launcher["vol_announce"] = serde_json::json!(0.25);
+    let text = omsi_launcher_lib::settings_to_text(&launcher, None);
+    assert_eq!(super::Settings::from_text(&text).vol_announce, 0.25);
+}
+
+/// The own bus and radio volumes (#4039) are full at first, kept through a save, by the
+/// launcher too, and held to 0..1.
+#[test]
+fn the_own_bus_and_radio_volumes_are_full_at_first_and_kept() {
+    let d = super::Settings::default();
+    assert_eq!((d.vol_own_bus, d.vol_radio), (1.0, 1.0));
+    let s = super::Settings::from_text("vol_own_bus=0.4\nvol_radio=0.9\n");
+    assert_eq!((s.vol_own_bus, s.vol_radio), (0.4, 0.9));
+    let again = super::Settings::from_text(&s.to_text());
+    assert_eq!((again.vol_own_bus, again.vol_radio), (0.4, 0.9));
+    let loud = super::Settings::from_text("vol_own_bus=2\nvol_radio=-1\n");
+    assert_eq!((loud.vol_own_bus, loud.vol_radio), (1.0, 0.0));
+    let mut launcher = omsi_launcher_lib::settings_from_text(Some("vol_radio=0.3\n"));
+    assert_eq!(launcher["vol_radio"], 0.3);
+    launcher["vol_own_bus"] = serde_json::json!(0.25);
+    let text = omsi_launcher_lib::settings_to_text(&launcher, None);
+    let saved = super::Settings::from_text(&text);
+    assert_eq!((saved.vol_own_bus, saved.vol_radio), (0.25, 0.3));
+}
+
 #[test]
 fn mouse_pedal_strength_is_saved_and_clamped() {
     let settings = super::Settings::from_text("mouse_pedal_strength=1.5\n");
@@ -349,11 +465,28 @@ fn triple_hud_defaults_to_the_centre_panel_and_can_span() {
 }
 
 #[test]
+fn ultrawide_hud_is_full_window_unless_a_safe_area_is_asked_for() {
+    let s = super::Settings::from_text("");
+    assert!(!s.hud_safe_area);
+    assert_eq!(s.hud_viewport((3440, 1440)), [0.0, 0.0, 3440.0, 1440.0]);
+    assert_eq!(s.hud_viewport((5120, 1440)), [0.0, 0.0, 5120.0, 1440.0]);
+    let s = super::Settings::from_text("hud_safe_area=1\n");
+    assert!(s.hud_safe_area);
+    if !crate::platform::MOBILE {
+        assert_eq!(s.hud_viewport((3440, 1440)), [440.0, 0.0, 2560.0, 1440.0]);
+        assert_eq!(s.hud_viewport((5120, 1440)), [1280.0, 0.0, 2560.0, 1440.0]);
+    }
+    // (a window no wider than 16:9 keeps all of it, and a phone keeps its touch controls)
+    assert_eq!(s.hud_viewport((1280, 800)), [0.0, 0.0, 1280.0, 800.0]);
+}
+
+#[test]
 fn triple_fov_and_hud_preferences_round_trip() {
     let s = super::Settings::from_text(
-        "triple_screen=1\ntriple_hud_center=0\ntriple_fov_deg=75\nfov=50\n",
+        "triple_screen=1\ntriple_hud_center=0\nhud_safe_area=1\ntriple_fov_deg=75\nfov=50\n",
     );
     assert_eq!(super::Settings::from_text(&s.to_text()), s);
+    assert!(s.hud_safe_area);
     assert_eq!(s.triple.fov_deg, 75.0);
     assert_eq!(s.fov, 50.0);
     assert_eq!(
@@ -517,14 +650,25 @@ fn graphics_modes() {
     // an old file: its vanilla renderer is Vanilla+ now, enhanced stays enhanced
     assert_eq!(Settings::from_text("enhanced=0\n").graphics, "vanilla_plus");
     assert_eq!(Settings::from_text("enhanced=1\n").graphics, "enhanced");
-    let v = Settings::from_text("graphics=vanilla\nshadows=1\nssao=1\n");
-    assert!(v.classic() && !v.shadows && !v.ssao && !v.detail_textures && !v.enhanced);
+    let v_old = Settings::from_text("graphics=vanilla\nshadows=1\nssao=1\n");
+    assert!(
+        v_old.classic()
+            && !v_old.shadows
+            && !v_old.ssao
+            && !v_old.detail_textures
+            && !v_old.ground_bump
+            && !v_old.enhanced
+    );
+    let v = Settings::from_text("version=5\ngraphics=vanilla\nshadows=1\nssao=1\n");
+    assert!(
+        v.classic() && v.shadows && !v.ssao && !v.detail_textures && !v.ground_bump && !v.enhanced
+    );
     assert!(Settings::from_text("graphics=enhanced\nenhanced=0\n").enhanced);
     assert_eq!(graphics_mode("Vanilla+"), "vanilla_plus");
     assert_eq!(graphics_mode("OMSI 2"), "vanilla");
     assert_eq!(graphics_mode("Enhanced+"), "enhanced_plus");
     let rt = Settings::from_text("graphics=enhanced_plus\nshadows=0\nssao=0\nreflections=0\n");
-    assert!(rt.enhanced && rt.ray_tracing() && rt.shadows && rt.ssao && rt.reflections == 1.0);
+    assert!(rt.enhanced && rt.ray_tracing() && !rt.shadows && rt.ssao && rt.reflections == 1.0);
     assert_eq!(
         ["1", "0", "true", "off", "0.35", "7", "x"]
             .map(|v| Settings::from_text(&format!("reflections={v}\n")).reflections),
@@ -1117,29 +1261,39 @@ fn graphics_brightness_defaults_clamp_and_roundtrip() {
         (
             defaults.road_glare,
             defaults.traffic_headlights,
+            defaults.nightmap_glow,
             defaults.brightness
         ),
-        (1.0, 1.0, 1.0)
+        (1.0, 1.0, 0.0, 1.0)
     );
     let value = Settings::from_text(
-        "graphics=enhanced\nroad_glare=0.25\ntraffic_headlights=1.75\nbrightness=0.6\n",
+        "graphics=enhanced\nroad_glare=0.25\ntraffic_headlights=1.75\nnightmap_glow=2.5\nbrightness=0.6\n",
     );
     assert_eq!((value.road_glare, value.traffic_headlights), (0.25, 1.75));
+    assert!((value.nightmap_glow - 2.5).abs() < 0.0001);
     assert!((value.brightness - 0.6).abs() < 0.0001);
-    let clamped = Settings::from_text("road_glare=-5\ntraffic_headlights=999\nbrightness=99\n");
+    let clamped = Settings::from_text(
+        "road_glare=-5\ntraffic_headlights=999\nnightmap_glow=99\nbrightness=99\n",
+    );
     assert_eq!((clamped.road_glare, clamped.traffic_headlights), (0.0, 2.0));
-    assert_eq!(clamped.brightness, 1.5);
-    let invalid = Settings::from_text("road_glare=NaN\ntraffic_headlights=inf\nbrightness=NaN\n");
+    assert_eq!(clamped.nightmap_glow, 4.0);
+    assert_eq!(clamped.brightness, 2.0);
+    let invalid = Settings::from_text(
+        "road_glare=NaN\ntraffic_headlights=inf\nnightmap_glow=NaN\nbrightness=NaN\n",
+    );
     assert_eq!((invalid.road_glare, invalid.traffic_headlights), (1.0, 1.0));
+    assert_eq!(invalid.nightmap_glow, 0.0);
     assert_eq!(invalid.brightness, 1.0);
     let mut ui = omsi_launcher_lib::settings_from_text(None);
     ui["road_glare"] = serde_json::json!(0.3);
     ui["traffic_headlights"] = serde_json::json!(1.6);
-    ui["brightness"] = serde_json::json!(0.75);
+    ui["nightmap_glow"] = serde_json::json!(1.25);
+    ui["brightness"] = serde_json::json!(1.75);
     let game = Settings::from_text(&omsi_launcher_lib::settings_to_text(&ui, None));
     assert!((game.road_glare - 0.3).abs() < 0.0001);
     assert!((game.traffic_headlights - 1.6).abs() < 0.0001);
-    assert!((game.brightness - 0.75).abs() < 0.0001);
+    assert!((game.nightmap_glow - 1.25).abs() < 0.0001);
+    assert!((game.brightness - 1.75).abs() < 0.0001);
 }
 
 #[test]
@@ -1150,16 +1304,18 @@ fn the_note_kinds_go_round_the_file() {
         s.notes_script,
         s.notes_trip,
         s.notes_tickets,
-    ) = (false, true, false, true);
+        s.notes_tickets_right,
+    ) = (false, true, false, true, true);
     let back = Settings::from_text(&s.to_text());
     assert_eq!(
         (
             back.notes_driving,
             back.notes_script,
             back.notes_trip,
-            back.notes_tickets
+            back.notes_tickets,
+            back.notes_tickets_right
         ),
-        (false, true, false, true)
+        (false, true, false, true, true)
     );
 }
 
@@ -1228,3 +1384,110 @@ fn display_units_and_clock_format_survive_launcher_and_game_saves() {
     );
     assert_eq!(Settings::from_text("").time_format, "24h");
 }
+
+#[test]
+fn tyre_dust_is_opt_in_and_survives_a_save() {
+    assert!(!Settings::default().tyre_dust);
+    let on = Settings {
+        tyre_dust: true,
+        ..Default::default()
+    };
+    assert!(Settings::from_text(&on.to_text()).tyre_dust);
+    assert!(Settings::from_text("tyre_dust=1\n").tyre_dust);
+    assert!(!Settings::from_text("tyre_dust=0\n").tyre_dust);
+}
+
+/// The `mouse_hold` key is offered in the settings pages and old files must load and be written
+/// back unchanged (#2863).
+#[test]
+fn mouse_hold_is_read_and_written_back() {
+    for (text, on) in [("mouse_hold=1\n", true), ("mouse_hold=0\n", false)] {
+        assert_eq!(Settings::from_text(text).mouse_hold, on);
+        let ui = omsi_launcher_lib::settings_from_text(Some(text));
+        assert_eq!(ui["mouse_hold"].as_bool(), Some(on));
+        let saved = omsi_launcher_lib::settings_to_text(&ui, Some(text));
+        let expected = format!("mouse_hold={}", on as u8);
+        assert!(saved.lines().any(|line| line == expected.as_str()));
+        assert_eq!(Settings::from_text(&saved).mouse_hold, on);
+        assert_eq!(
+            omsi_launcher_lib::settings_from_text(Some(&saved))["mouse_hold"].as_bool(),
+            Some(on)
+        );
+    }
+    assert!(!Settings::from_text("mouse_hold=off\n").mouse_hold);
+}
+
+/// The MileZero volume starts at 80 % and is read within 0..1 (#milezero volume slider).
+#[test]
+fn the_milezero_volume_is_read_within_its_range() {
+    assert_eq!(super::Settings::default().milezero_volume, 0.8);
+    assert_eq!(
+        super::Settings::from_text("milezero_volume=0.25\n").milezero_volume,
+        0.25
+    );
+    assert_eq!(
+        super::Settings::from_text("milezero_volume=3\n").milezero_volume,
+        1.0
+    );
+    assert_eq!(
+        super::Settings::from_text("milezero_volume=x\n").milezero_volume,
+        0.8
+    );
+}
+
+/// Arrow keys turn the view and retain it by default; explicit choices survive both
+/// the game's and the launcher's settings files.
+#[test]
+fn the_arrows_view_staying_is_on_at_first_and_kept() {
+    let defaults = super::Settings::default();
+    assert!(!defaults.arrows_switch_cams);
+    assert!(defaults.arrow_look_stays);
+    let missing = super::Settings::from_text("");
+    assert!(!missing.arrows_switch_cams);
+    assert!(missing.arrow_look_stays);
+    let launcher = omsi_launcher_lib::settings_from_text(None);
+    assert_eq!(launcher["arrows_switch_cams"], false);
+    assert_eq!(launcher["arrow_look_stays"], true);
+    let text = omsi_launcher_lib::settings_to_text(&serde_json::json!({}), None);
+    let saved = super::Settings::from_text(&text);
+    assert!(!saved.arrows_switch_cams);
+    assert!(saved.arrow_look_stays);
+    for (switch, stays) in [(false, false), (false, true), (true, false), (true, true)] {
+        let text = format!(
+            "arrows_switch_cams={}\narrow_look_stays={}\n",
+            switch as u8, stays as u8
+        );
+        let s = super::Settings::from_text(&text);
+        let saved = super::Settings::from_text(&s.to_text());
+        assert_eq!(saved.arrows_switch_cams, switch);
+        assert_eq!(saved.arrow_look_stays, stays);
+        let launcher = omsi_launcher_lib::settings_from_text(Some(&text));
+        assert_eq!(launcher["arrows_switch_cams"], switch);
+        assert_eq!(launcher["arrow_look_stays"], stays);
+        let text = omsi_launcher_lib::settings_to_text(&launcher, None);
+        let saved = super::Settings::from_text(&text);
+        assert_eq!(saved.arrows_switch_cams, switch);
+        assert_eq!(saved.arrow_look_stays, stays);
+    }
+}
+
+/// The mirror panels following the indicators (#3292) are off at first and kept through the
+/// game's and the launcher's files.
+#[test]
+fn the_mirror_panels_following_the_indicators_is_off_at_first_and_kept() {
+    assert!(!super::Settings::default().mirror_hud_blinkers);
+    let s = super::Settings::from_text("mirror_hud_blinkers=1\n");
+    assert!(s.mirror_hud_blinkers);
+    assert!(super::Settings::from_text(&s.to_text()).mirror_hud_blinkers);
+    let mut launcher = omsi_launcher_lib::settings_from_text(None);
+    assert_eq!(launcher["mirror_hud_blinkers"], false);
+    launcher["mirror_hud_blinkers"] = serde_json::json!(true);
+    let text = omsi_launcher_lib::settings_to_text(&launcher, None);
+    assert!(super::Settings::from_text(&text).mirror_hud_blinkers);
+}
+
+mod ai_recklessness_tests;
+/// The settings this pack adds: sharing our bus, the cheap SSAO.
+mod pack_options;
+
+mod ai_parked;

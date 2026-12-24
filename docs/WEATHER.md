@@ -82,6 +82,19 @@ model starts three weeks back), with the climate of the season and the latitude.
 It sets everything a weather sets: visibility, wind, temperature, rain or snow, and the wet road,
 in every graphics mode. Enhanced also takes its cloud amounts and its air.
 
+## Wet roads
+
+Rain soaks the roads in a few minutes. When it stops, they dry the way real roads do: faster in
+warm, dry air, in sunshine and in wind, slower under cloud, at night and in damp air. A middling
+day (15 °C, 60 % humidity, a light wind, some sun) dries a soaked road in about twenty minutes; a
+summer noon in under ten; a damp, cloudy night takes hours. At 0 °C and below the water stays and
+freezes (black ice). Melting snow leaves the road wet. Drying follows the game's clock: it stops
+while paused and speeds up with the time speed. The puddles, the tyres' spray, the road dirt on
+the vehicles, the grip and the tyre sounds all follow how wet the road is.
+
+With `OMSI_DEBUG_RAIN=1` the log shows the road's wetness every ten seconds of game time, and how
+long the weather of the moment takes to dry it.
+
 ## Season
 
 The **Season** choice in **Day & weather**:
@@ -106,6 +119,11 @@ The map's seasonal textures follow the phase:
 | late autumn | bare, some still with leaves |
 
 Each plant turns by its own number, the same every time and for every player in a session.
+
+**By date**, all plants change on the day `global.cfg` gives the season. Set
+`OMSI_VARIABLE_SEASONS` to spread those changes over the 15 days before and after each
+`[addseason]` date: every plant then has its own day in that range, fixed by its place on the
+map, while the map as a whole still shows the season of the date.
 
 From the command line: `--season autumn-late` (`--season autumn` is mid autumn). A `--date`
 already in the phase's month is kept.
@@ -195,3 +213,7 @@ folder overrides it.
   points. A spawn point belongs to one group at most. Spawn points in no group are no weather
   anchors.
 - Unknown fields, invalid GPS, empty groups and duplicate assignments are rejected.
+
+### Solar synchronization with METAR
+
+In single player, **Settings → Graphics → Sky and atmosphere → Sync sunrise and sunset with METAR** uses the selected ICAO station's latitude and longitude for the sky and AI lighting instead of the map's coordinates. The same option is available in the launcher's **Settings → Gameplay → Simulation** and in **World → Weather** during a drive. Station metadata is retrieved asynchronously. The map's time zone and daylight-saving rules and the simulated date and time are retained. The option does not change the clock or require continuous METAR weather synchronization. If the station cannot be resolved, the map's solar position is retained. Switching the option off restores the map's location. The option is off by default and is not applied in multiplayer.

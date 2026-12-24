@@ -26,6 +26,9 @@ use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+mod street_rims;
+use street_rims::{distance_to_outside, fill_nodes, seal_hairlines};
+
 /// What one object type contributes, in its own frame.
 #[derive(Default)]
 struct TypeInfo {
@@ -285,6 +288,28 @@ fn paving_of(texture: &str) -> Option<usize> {
         return Some(layers::PAVE_ROAD);
     }
     None
+}
+
+/// What a section of a spline's cross-section from `x0` to `x1` is by the lanes over it: road
+/// under a car lane, pavement under a footpath, neither elsewhere (a verge, a wall).
+fn paving_by_lanes(paths: &[omsi_scenery::PathDef], x0: f32, x1: f32) -> Option<usize> {
+    let (lo, hi) = (x0.min(x1), x0.max(x1));
+    let over = |kind: i32| {
+        paths.iter().filter(|p| p.kind == kind).any(|p| {
+            let half = (p.width * 0.5).max(0.5);
+            let mid = p.start[0];
+            // (most of the section under the lane, not a kerb's edge touching it)
+            let cover = (hi.min(mid + half) - lo.max(mid - half)).max(0.0);
+            cover > 0.5 * (hi - lo).min(2.0 * half)
+        })
+    };
+    if over(0) {
+        Some(layers::PAVE_ROAD)
+    } else if over(1) {
+        Some(layers::PAVE_FOOT)
+    } else {
+        None
+    }
 }
 
 fn water_name(texture: &str) -> bool {
@@ -856,8 +881,11 @@ pub(crate) fn iso_fill(
     iso: f32,
     out: &mut Vec<Vec2>,
 ) {
-    let at = |x: usize, y: usize| v[y * nx + x];
+    if nx < 2 {
+        return;
+    }
     for y in 0..ny.saturating_sub(1) {
+        let (low, high) = (&v[y * nx..(y + 1) * nx], &v[(y + 1) * nx..(y + 2) * nx]);
         let mut run: Option<usize> = None;
         let flush = |run: &mut Option<usize>, x_end: usize, out: &mut Vec<Vec2>| {
             if let Some(x0) = run.take() {
@@ -866,19 +894,21 @@ pub(crate) fn iso_fill(
                 out.extend([a, Vec2::new(b.x, a.y), b, a, b, Vec2::new(a.x, b.y)]);
             }
         };
-        for x in 0..nx.saturating_sub(1) {
-            let c = [at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)];
-            let inside = c.map(|k| k >= iso);
-            if inside.iter().all(|i| *i) {
+        let (mut a, mut d) = (low[0] >= iso, high[0] >= iso);
+        for x in 0..nx - 1 {
+            let inside = [a, low[x + 1] >= iso, high[x + 1] >= iso, d];
+            (a, d) = (inside[1], inside[2]);
+            if inside == [true; 4] {
                 if run.is_none() {
                     run = Some(x);
                 }
                 continue;
             }
             flush(&mut run, x, out);
-            if !inside.iter().any(|i| *i) {
+            if inside == [false; 4] {
                 continue;
             }
+            let c = [low[x], low[x + 1], high[x + 1], high[x]];
             let corners = [
                 Vec2::new(0.0, 0.0),
                 Vec2::new(1.0, 0.0),
@@ -1253,28 +1283,16 @@ fn inner_streets(l: &Layers) -> Vec<Vec2> {
                                 continue;
                             }
                             let (t, is_road) = &tris[i as usize];
-                            let sg = (t[1] - t[0]).perp_dot(t[2] - t[0]).signum();
-                            let (lo, hi) = (
-                                t[0].min(t[1]).min(t[2]) - org,
-                                t[0].max(t[1]).max(t[2]) - org,
-                            );
-                            let x0 = ((lo.x / RIM_CELL).floor().max(0.0) as usize).min(n);
-                            let y0 = ((lo.y / RIM_CELL).floor().max(0.0) as usize).min(n);
-                            let x1 = ((hi.x / RIM_CELL).ceil().max(0.0) as usize).min(n - 1);
-                            let y1 = ((hi.y / RIM_CELL).ceil().max(0.0) as usize).min(n - 1);
-                            for y in y0..=y1 {
-                                for x in x0..=x1 {
-                                    let q = org + Vec2::new(x as f32, y as f32) * RIM_CELL;
-                                    let e = |u: Vec2, v: Vec2| {
-                                        (v - u).perp_dot(q - u) * sg / (v - u).length().max(1e-4)
-                                            >= -0.15
-                                    };
-                                    if e(t[0], t[1]) && e(t[1], t[2]) && e(t[2], t[0]) {
-                                        inside[y * n + x] = true;
-                                        carriageway[y * n + x] |= *is_road;
+                            fill_nodes(t, org, n, |at, row| {
+                                for (d, on) in inside[at..].iter_mut().zip(row) {
+                                    *d |= *on;
+                                }
+                                if *is_road {
+                                    for (d, on) in carriageway[at..].iter_mut().zip(row) {
+                                        *d |= *on;
                                     }
                                 }
-                            }
+                            });
                         }
                     }
                 }
@@ -1307,45 +1325,6 @@ fn inner_streets(l: &Layers) -> Vec<Vec2> {
         Ok(pool) => pool.install(work),
         Err(_) => work(),
     }
-}
-
-/// The set nodes of an `n` x `n` grid with gaps of up to `2 r` nodes closed (a box dilation,
-/// then a box erosion, each in two passes).
-fn seal_hairlines(m: &[bool], n: usize, r: usize) -> Vec<bool> {
-    // one pass of a box filter along rows or columns, from `src` into `dst`: a node is set when
-    // any node within r is (dilation, `want`), or when all are (erosion)
-    let pass = |src: &[bool], dst: &mut [bool], want: bool, horizontal: bool| {
-        for y in 0..n {
-            for x in 0..n {
-                let (lo, hi) = if horizontal {
-                    (x.saturating_sub(r), (x + r).min(n - 1))
-                } else {
-                    (y.saturating_sub(r), (y + r).min(n - 1))
-                };
-                let at = |k: usize| {
-                    if horizontal {
-                        src[y * n + k]
-                    } else {
-                        src[k * n + x]
-                    }
-                };
-                dst[y * n + x] = if want {
-                    (lo..=hi).any(at)
-                } else {
-                    (lo..=hi).all(at)
-                };
-            }
-        }
-    };
-    // (two buffers passed back and forth: a grid of a tile is millions of nodes, and one is made
-    // for every tile that is being worked on at once)
-    let mut a = m.to_vec();
-    let mut b = vec![false; n * n];
-    for (want, horizontal) in [(true, true), (true, false), (false, true), (false, false)] {
-        pass(&a, &mut b, want, horizontal);
-        std::mem::swap(&mut a, &mut b);
-    }
-    a
 }
 
 /// Paint off the paving - a stripe of a texture that reaches past the road's faces - is no paint
@@ -1432,68 +1411,6 @@ impl CellSet {
             }
         }
     }
-}
-
-/// Every node's distance (m, `RIM_CELL` a node) to the nearest node off the streets (exact,
-/// Felzenszwalb and Huttenlocher's two passes of lower parabola envelopes).
-fn distance_to_outside(inside: &[bool], n: usize) -> Vec<f32> {
-    const INF: f32 = 1e12;
-    let mut f: Vec<f32> = inside.iter().map(|&i| if i { INF } else { 0.0 }).collect();
-    let pass = |line: &mut [f32]| {
-        let len = line.len();
-        let mut v = vec![0usize; len];
-        let mut z = vec![0.0f32; len + 1];
-        let mut k = 0usize;
-        z[0] = f32::MIN;
-        z[1] = f32::MAX;
-        for q in 1..len {
-            loop {
-                let p = v[k];
-                let s = ((line[q] + (q * q) as f32) - (line[p] + (p * p) as f32))
-                    / (2.0 * (q - p) as f32);
-                if s <= z[k] && k > 0 {
-                    k -= 1;
-                    continue;
-                }
-                if s <= z[k] {
-                    v[0] = q;
-                    z[0] = f32::MIN;
-                    z[1] = f32::MAX;
-                    break;
-                }
-                k += 1;
-                v[k] = q;
-                z[k] = s;
-                z[k + 1] = f32::MAX;
-                break;
-            }
-        }
-        let src = line.to_vec();
-        k = 0;
-        for q in 0..len {
-            while z[k + 1] < q as f32 {
-                k += 1;
-            }
-            let p = v[k];
-            line[q] = (q as f32 - p as f32).powi(2) + src[p];
-        }
-    };
-    for y in 0..n {
-        pass(&mut f[y * n..(y + 1) * n]);
-    }
-    let mut col = vec![0.0f32; n];
-    for x in 0..n {
-        for y in 0..n {
-            col[y] = f[y * n + x];
-        }
-        pass(&mut col);
-        for y in 0..n {
-            f[y * n + x] = col[y];
-        }
-    }
-    f.into_iter()
-        .map(|d| d.min(INF).sqrt() * RIM_CELL)
-        .collect()
 }
 
 /// Roofs that cover carriageways (a bridge, a canopy over a street) are open ones: drawn solid
@@ -1731,9 +1648,13 @@ fn spline_of(
                 }
             })
         };
-        let Some(class) = class else { continue };
         for pair in profile.points.windows(2) {
             let (a, b) = (&pair[0], &pair[1]);
+            // (a texture whose name says nothing - the asphalt of a map made in Portuguese -
+            // is road where the spline's car lanes run and pavement under its footpaths, #3909)
+            let Some(class) = class.or_else(|| paving_by_lanes(&def.paths, a.x, b.x)) else {
+                continue;
+            };
             let (x0, x1) = (a.x.min(b.x) as f64, a.x.max(b.x) as f64);
             // (the whole profile pressed flat: only what has no width from above - a kerb's
             // face, a fence, a wall - and what stands high over the ground drop out)
@@ -1927,6 +1848,30 @@ impl crate::World {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_section_of_an_unknown_texture_is_paved_by_the_lanes_over_it() {
+        let lane = |kind: i32, x: f32, width: f32| omsi_scenery::PathDef {
+            kind,
+            start: [x, 0.0, 0.0],
+            width,
+            ..Default::default()
+        };
+        // two car lanes either side of the middle, footpaths beyond the kerbs
+        let paths = [
+            lane(0, -1.75, 3.5),
+            lane(0, 1.75, 3.5),
+            lane(1, -4.5, 1.5),
+            lane(1, 4.5, 1.5),
+        ];
+        assert_eq!(paving_by_lanes(&paths, -3.5, 3.5), Some(layers::PAVE_ROAD));
+        assert_eq!(paving_by_lanes(&paths, 0.0, 3.5), Some(layers::PAVE_ROAD));
+        assert_eq!(paving_by_lanes(&paths, 3.7, 5.5), Some(layers::PAVE_FOOT));
+        // a kerb's top that only touches the lane's edge, and the verge beyond everything
+        assert_eq!(paving_by_lanes(&paths, 3.45, 3.7), None);
+        assert_eq!(paving_by_lanes(&paths, 6.0, 9.0), None);
+        assert_eq!(paving_by_lanes(&[], -3.5, 3.5), None);
+    }
     use super::*;
 
     #[test]

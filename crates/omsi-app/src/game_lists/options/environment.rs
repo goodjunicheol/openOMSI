@@ -30,6 +30,7 @@ pub(super) fn option_set_environment(
             };
             let target = (h * 3600 + m * 60) as f64 + t % 60.0;
             app.shift_clock(target - t);
+            crate::admin::waiting_people_for_the_time(app);
             None
         }
         // the weather, made by hand (what the preset was stays as it was but for this)
@@ -84,6 +85,227 @@ pub(super) fn option_set_environment(
             app.edit_weather(|w| w.wind.0 = v);
             None
         }
+        "nightmap_glow" => {
+            app.settings.nightmap_glow = v.clamp(0.0, 4.0);
+            Some(("nightmap_glow", app.settings.nightmap_glow.to_string()))
+        }
+        "ai_recklessness" => {
+            app.settings.ai_recklessness = v.round().clamp(0.0, 100.0);
+            Some(("ai_recklessness", app.settings.ai_recklessness.to_string()))
+        }
+        "driving_motion_blur_intensity" => {
+            app.settings.driving_motion_blur_intensity = v.clamp(0.0, 1.0);
+            Some((
+                "driving_motion_blur_intensity",
+                app.settings.driving_motion_blur_intensity.to_string(),
+            ))
+        }
+        "vol_announce" => {
+            app.settings.vol_announce = (v * 100.0).round() / 100.0;
+            Some(("vol_announce", app.settings.vol_announce.to_string()))
+        }
+        "vol_own_bus" => {
+            app.settings.vol_own_bus = (v * 100.0).round() / 100.0;
+            Some(("vol_own_bus", app.settings.vol_own_bus.to_string()))
+        }
+        "vol_radio" => {
+            app.settings.vol_radio = (v * 100.0).round() / 100.0;
+            Some(("vol_radio", app.settings.vol_radio.to_string()))
+        }
+        // (these two are percents in the file)
+        "ai_reaction" => {
+            app.settings.ai_reaction = v.clamp(0.25, 2.0);
+            if let Some(t) = app.session.traffic.as_mut() {
+                t.reaction_factor = app.settings.ai_reaction;
+            }
+            Some(("ai_reaction", format!("{:.0}", v * 100.0)))
+        }
+        "ai_honk_factor" => {
+            app.settings.ai_honk_factor = v.clamp(0.25, 4.0);
+            if let Some(t) = app.session.traffic.as_mut() {
+                t.honk_factor = app.settings.ai_honk_factor;
+            }
+            Some(("ai_honk_factor", format!("{:.0}", v * 100.0)))
+        }
+        "nav_size" => {
+            app.settings.nav_size = (v * 100.0).round() / 100.0;
+            if let Some(n) = app.menus.navigator.as_mut() {
+                n.size = app.settings.nav_size;
+            }
+            Some(("nav_size", app.settings.nav_size.to_string()))
+        }
+        "touch_pedal_length" => {
+            app.settings.touch_pedal_length = (v * 100.0).round() / 100.0;
+            Some((
+                "touch_pedal_length",
+                app.settings.touch_pedal_length.to_string(),
+            ))
+        }
+        "touch_pedal_deadzone" => {
+            app.settings.touch_pedal_deadzone = (v * 100.0).round() / 100.0;
+            Some((
+                "touch_pedal_deadzone",
+                app.settings.touch_pedal_deadzone.to_string(),
+            ))
+        }
         _ => set_graphics_brightness(app, verb, v),
     }
+}
+
+/// Switches added after options.rs reached its size cap, read here from `toggle_now`'s last
+/// arm.
+pub(super) fn toggle_now_more(app: &App, id: &str) -> Option<bool> {
+    let s = &app.settings;
+    Some(match id {
+        "tyre_dust" => s.tyre_dust,
+        "touch_camera_drag" => s.touch_camera_mode != "arrows",
+        "touch_camera_arrows" => s.touch_camera_mode != "drag",
+        "touch_camera_return" => s.touch_camera_return,
+        "touch_steer_calm" => s.touch_steer_calm,
+        "touch_on_foot_hud" => s.touch_on_foot_hud,
+        "rear_door_boarding" => s.rear_door_boarding,
+        "touch_classic_wheel" => s.touch_hud.classic_wheel,
+        "touch_classic_pedals" => s.touch_hud.classic_pedals,
+        "metar_sun_sync" => s.metar_sun_sync,
+        "notes_tickets_right" => s.notes_tickets_right,
+        "window_frost" => s.window_frost,
+        "hud_safe_area" => s.hud_safe_area,
+        "ground_bump" => s.ground_bump,
+        "driving_motion_blur" => s.driving_motion_blur,
+        _ => return None,
+    })
+}
+
+/// Switches added after options.rs reached its size cap, set here from `toggle_set`'s last
+/// step.
+pub(super) fn toggle_set_more(
+    app: &mut App,
+    id: &str,
+    on: bool,
+    bit: String,
+) -> Option<(&'static str, String)> {
+    match id {
+        "tyre_dust" => {
+            app.settings.tyre_dust = on;
+            Some(("tyre_dust", bit))
+        }
+        "touch_camera_drag" | "touch_camera_arrows" => {
+            let s = &mut app.settings;
+            s.touch_camera_mode = match (id, on) {
+                ("touch_camera_drag", false) => "arrows",
+                ("touch_camera_arrows", false) => "drag",
+                ("touch_camera_drag", true) if s.touch_camera_mode == "arrows" => "both",
+                ("touch_camera_arrows", true) if s.touch_camera_mode == "drag" => "both",
+                _ => return None,
+            }
+            .into();
+            Some(("touch_camera_mode", s.touch_camera_mode.clone()))
+        }
+        "touch_camera_return" => {
+            app.settings.touch_camera_return = on;
+            Some(("touch_camera_return", bit))
+        }
+        "touch_steer_calm" => {
+            app.settings.touch_steer_calm = on;
+            Some(("touch_steer_calm", bit))
+        }
+        "touch_on_foot_hud" => {
+            app.settings.touch_on_foot_hud = on;
+            Some(("touch_on_foot_hud", bit))
+        }
+        "rear_door_boarding" => {
+            app.settings.rear_door_boarding = on;
+            if let Some(h) = app.session.humans.as_mut() {
+                h.rear_door_boarding = on;
+            }
+            Some(("rear_door_boarding", bit))
+        }
+        "touch_classic_wheel" => {
+            app.settings.touch_hud.classic_wheel = on;
+            Some(("touch_classic_wheel", bit))
+        }
+        "touch_classic_pedals" => {
+            app.settings.touch_hud.classic_pedals = on;
+            Some(("touch_classic_pedals", bit))
+        }
+        "arrow_look_stays" => {
+            app.settings.arrow_look_stays = on;
+            Some(("arrow_look_stays", bit))
+        }
+        "metar_sun_sync" => {
+            app.settings.metar_sun_sync = on;
+            Some(("metar_sun_sync", bit))
+        }
+        "mirror_hud_blinkers" => {
+            app.settings.mirror_hud_blinkers = on;
+            Some(("mirror_hud_blinkers", bit))
+        }
+        "notes_tickets_right" => {
+            app.settings.notes_tickets_right = on;
+            Some(("notes_tickets_right", bit))
+        }
+        "window_frost" => {
+            app.settings.window_frost = on;
+            Some(("window_frost", bit))
+        }
+        "stars_twinkle" => {
+            app.settings.stars_twinkle = on;
+            Some(("stars_twinkle", bit))
+        }
+        "hud_safe_area" => {
+            app.settings.hud_safe_area = on;
+            Some(("hud_safe_area", bit))
+        }
+        "ground_bump" => {
+            app.settings.ground_bump = on;
+            Some(("ground_bump", bit))
+        }
+        "driving_motion_blur" => {
+            app.settings.driving_motion_blur = on;
+            Some(("driving_motion_blur", bit))
+        }
+        _ => None,
+    }
+}
+
+/// Sliders added after options.rs reached its size cap, read here from `option_now`'s last arm
+/// (set in `option_set_environment` above).
+pub(super) fn option_now_more(app: &App, verb: &str) -> Option<f32> {
+    let s = &app.settings;
+    Some(match verb {
+        "nightmap_glow" => s.nightmap_glow,
+        "ai_recklessness" => s.ai_recklessness,
+        "driving_motion_blur_intensity" => s.driving_motion_blur_intensity,
+        "vol_announce" => s.vol_announce,
+        "vol_own_bus" => s.vol_own_bus,
+        "vol_radio" => s.vol_radio,
+        "ai_reaction" => s.ai_reaction,
+        "ai_honk_factor" => s.ai_honk_factor,
+        "nav_size" => app.menus.navigator.as_ref().map_or(s.nav_size, |n| n.size),
+        "touch_pedal_length" => s.touch_pedal_length,
+        "touch_pedal_deadzone" => s.touch_pedal_deadzone,
+        _ => return None,
+    })
+}
+
+pub(super) fn set_connection_percent(app: &mut App, value: f32) -> Option<(&'static str, String)> {
+    if !value.is_finite() {
+        return None;
+    }
+    app.settings.passenger_transfer_percent = value.round().clamp(0.0, 100.0);
+    if let Some(humans) = app.session.humans.as_mut() {
+        humans.transfer_percent = if app
+            .args
+            .passenger_connections_allowed(app.net.lan.is_some())
+            && app.settings.passenger_connections
+        {
+            app.settings.passenger_transfer_percent
+        } else {
+            0.0
+        };
+    }
+    Some((
+        "passenger_transfer_percent",
+        app.settings.passenger_transfer_percent.to_string(),
+    ))
 }

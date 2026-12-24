@@ -8,9 +8,11 @@
 //! map read the way the navigator reads it) the model asks through `host::Host`, which the
 //! program installs before it makes one.
 
+pub mod bus_list;
 pub mod host;
 pub mod mapview;
 mod route_line;
 mod season;
+pub mod setvar_presets;
 pub mod state;
 pub use state::crash_of;

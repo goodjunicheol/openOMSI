@@ -327,8 +327,10 @@ pub(crate) fn sync_materials(
             if freetex_key_is(f.current.as_deref(), current, None) {
                 continue;
             }
-            changed = true;
             let name = current.to_ascii_lowercase();
+            if f.waits_for(&name) {
+                continue;
+            }
             if !f.pictures.contains_key(&name) {
                 let dirs: Vec<&Path> = f.dirs.iter().map(|p| p.as_path()).collect();
                 let found = if let Some(remote) = f.remote {
@@ -344,10 +346,14 @@ pub(crate) fn sync_materials(
                             current
                         );
                     }
+                    if resolved.as_ref().is_some_and(|p| f.read_ahead(&name, p)) {
+                        continue;
+                    }
                     resolved.and_then(|path| f.load_picture(renderer, scene, path))
                 };
                 f.pictures.insert(name.clone(), found);
             }
+            changed = true;
             f.image = f.pictures.get(&name).copied().flatten();
             f.current = Some(name);
         }
@@ -565,30 +571,34 @@ pub fn sync_vehicle_textures(
         |li| interior_lamp_on(&vehicle.ty, li, |n| vehicle.var(n)),
         render,
     );
-    for i in vehicle.update_text_textures() {
-        if let (Some(Some(tex)), Some(img)) = (
-            render.text_textures.get(i),
-            vehicle.text_textures[i].pending.take(),
-        ) {
-            let d = &vehicle.text_textures[i].def;
-            renderer.update_texture_mips(
-                scene,
-                *tex,
-                &Image {
-                    width: d.width.max(1) as u32,
-                    height: d.height.max(1) as u32,
-                    rgba: img,
-                    has_alpha: true,
-                },
-            );
+    let _ = vehicle.update_text_textures();
+    let mut rebound = Vec::new();
+    for (i, text) in vehicle.text_textures.iter_mut().enumerate() {
+        if text.pending.is_none() {
+            continue;
+        }
+        let Some(Some(tex)) = render.text_textures.get(i) else {
+            text.pending = None;
+            continue;
+        };
+        if let Some(img) = text.pending.take() {
+            let d = &text.def;
+            let img = Image {
+                width: d.width.max(1) as u32,
+                height: d.height.max(1) as u32,
+                rgba: img,
+                has_alpha: true,
+            };
+            if renderer.update_texture_mips(scene, *tex, &img) {
+                rebound.push(*tex);
+            }
         }
     }
-    let mut rebound = Vec::new();
     for (i, st) in vehicle.host.script_textures.iter_mut().enumerate() {
         // (far away what the scripts redraw goes up every half second: `displays_far`)
         if !render.displays_far {
             if let Some(Some(tex)) = render.script_textures.get(i) {
-                if *budget == 0 {
+                if *budget == 0 || !st.has_pending_upload() {
                     continue;
                 }
                 *budget = budget.saturating_sub(upload_script_texture(

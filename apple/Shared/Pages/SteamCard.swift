@@ -13,6 +13,7 @@ struct SteamCard: View {
     @State private var lang = SteamCard.defaultLanguage
     @State private var dlc: Set<Int> = []
     @State private var appliedFolder = ""
+    @State private var showQR = false
 
     static let languages: [(value: String, label: String)] = [
         ("english", "English"), ("german", "Deutsch"), ("french", "Français"), ("polish", "Polski"), ("hungarian", "Magyar"),
@@ -35,7 +36,9 @@ struct SteamCard: View {
         Card("OMSI 2 from Steam", hint: "Your own copy, from your Steam account") {
             VStack(alignment: .leading, spacing: 14) {
                 if let st {
-                    if signingIn {
+                    if st.available != true {
+                        Notice(text: st.disabled_reason ?? String(localized: "Steam content downloads are temporarily disabled pending Valve authorization. Import an existing legitimate OMSI 2 installation instead."), kind: .warn)
+                    } else if signingIn {
                         signIn(st)
                     } else if st.account == nil {
                         signedOut(st)
@@ -63,24 +66,44 @@ struct SteamCard: View {
         .frame(width: 220, height: 220)
         .padding(6)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
-        let text = VStack(alignment: .leading, spacing: 10) {
-            if st.login == "scanned" {
-                Notice(text: String(localized: "Scanned. Approve the sign-in in the Steam app."), icon: "checkmark.circle.fill")
-            } else {
-                Text("Open the Steam app on your phone, tap the Steam Guard button, then on the QR code button, and point it at this code. The code changes now and then; the one shown is always the right one.")
-                    .font(.inter(13.5)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-                if Platform.isPhone, let url = st.qr_url {
-                    // (the phone with the Steam app may be this one: its link opens the app)
-                    Text("On this phone: open the code's link in the Steam app instead.").font(.inter(12)).foregroundStyle(Theme.muted)
-                    Button { Platform.openURL(url) } label: { Label("Open in the Steam app", systemImage: "arrow.up.forward.app") }.buttonStyle(.secondary)
+        let scan = Text("Open the Steam app on your phone, tap the Steam Guard button, then on the QR code button, and point it at this code. The code changes now and then; the one shown is always the right one.")
+            .font(.inter(13.5)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+        let cancel = Button("Cancel") { send("steam_login_cancel") }.buttonStyle(.secondary)
+        if Platform.isPhone {
+            // (the Steam app is most likely on this very phone: its link first, the QR code for another one)
+            VStack(alignment: .leading, spacing: 14) {
+                if st.login == "scanned" {
+                    Notice(text: String(localized: "Scanned. Approve the sign-in in the Steam app."), icon: "checkmark.circle.fill")
+                } else {
+                    if let url = st.qr_url {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button { Platform.openURL(url) } label: { Label("Open in the Steam app", systemImage: "arrow.up.forward.app") }.buttonStyle(.primary)
+                            Text("The Steam app opens on this phone: approve the sign-in there, then come back.")
+                                .font(.inter(12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                    Button("Scan a QR code from another phone instead") { showQR.toggle() }.buttonStyle(.secondary)
+                    if showQR {
+                        qr
+                        scan
+                    }
+                }
+                cancel
+            }
+        } else {
+            HStack(alignment: .top, spacing: 20) {
+                qr
+                VStack(alignment: .leading, spacing: 10) {
+                    if st.login == "scanned" {
+                        Notice(text: String(localized: "Scanned. Approve the sign-in in the Steam app."), icon: "checkmark.circle.fill")
+                    } else {
+                        scan
+                    }
+                    cancel
                 }
             }
-            Button("Cancel") { send("steam_login_cancel") }.buttonStyle(.secondary)
-        }
-        if Platform.isPhone {
-            VStack(alignment: .leading, spacing: 14) { qr; text }
-        } else {
-            HStack(alignment: .top, spacing: 20) { qr; text }
         }
     }
 
@@ -90,7 +113,11 @@ struct SteamCard: View {
         if st.login == "failed", let e = st.login_error {
             Notice(text: e, kind: .danger)
         }
-        Button { send("steam_login") } label: { Label("Sign in with a QR code", systemImage: "qrcode") }.buttonStyle(.primary)
+        if Platform.isPhone {
+            Button { send("steam_login") } label: { Label("Sign in with the Steam app", systemImage: "arrow.up.forward.app") }.buttonStyle(.primary)
+        } else {
+            Button { send("steam_login") } label: { Label("Sign in with a QR code", systemImage: "qrcode") }.buttonStyle(.primary)
+        }
     }
 
     @ViewBuilder private func signedIn(_ st: SteamStatus) -> some View {
@@ -185,6 +212,11 @@ struct SteamCard: View {
         while !Task.isCancelled {
             if let s = await Self.off({ try Bridge.api(SteamStatus.self, "steam_status") }) {
                 st = s
+                if s.available != true {
+                    lib = nil
+                    libError = ""
+                    return
+                }
                 if s.account != nil, lib == nil, libError.isEmpty {
                     do {
                         let l = try await Self.offThrowing { try Bridge.api(SteamLibrary.self, "steam_library") }
@@ -240,6 +272,8 @@ struct SteamStatus: Decodable, Sendable {
         var rate: Double
     }
 
+    var available: Bool?
+    var disabled_reason: String?
     var account: String?
     var login: String
     var qr_url: String?

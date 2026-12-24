@@ -109,6 +109,9 @@ export async function run(root) {
     assert(root.textContent.includes('Rain drive'), 'The new profile must remain selected');
     findButton('Delete').click();
     await sleep(120);
+    assert(!commands.some(([cmd]) => cmd === 'graphics_profile_delete'), 'Profile deletion must ask first');
+    document.querySelector('[role="dialog"] .btn.danger').click();
+    await sleep(120);
     assert(commands.some(([cmd, args]) => cmd === 'graphics_profile_delete' && args.name === 'Rain drive'), 'Profile deletion must call the original command');
     report.push('PASS real profile save/load/delete and safe profile loading');
 
@@ -117,6 +120,10 @@ export async function run(root) {
     await sleep(100);
     assert(root.textContent.includes('Save current graphics as profile'), 'Search must include the custom profiles block');
     search.value = 'shadow_casters'; search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(100);
+    // (the profile just loaded turned Sun shadows off: the shadow map's own rows follow it, #2743)
+    assert(!root.querySelector('[data-setting-key="shadow_casters"]'), 'Shadows cast by must follow Sun shadows');
+    set({ settings: { ...S.settings, shadows: true } });
     await sleep(100);
     assert(root.querySelector('[data-setting-key="shadow_casters"]'), 'Search must include all settings');
     search.value = 'upscaler'; search.dispatchEvent(new Event('input', { bubbles: true }));
@@ -153,7 +160,7 @@ export async function run(root) {
     report.push('PASS original conditional visibility');
 
     render(null, root); mounted = false;
-    const savedFavourites = ['graphics:fullscreen', 'graphics:@nvidia_dlss_install', 'graphics:ray_tracing', 'graphics:missing_setting', 'general:@launcher_layout'];
+    const savedFavourites = ['graphics:vsync', 'graphics:@nvidia_dlss_install', 'graphics:ray_tracing', 'graphics:missing_setting', 'general:@launcher_layout'];
     remember('settings-favourites', JSON.stringify(savedFavourites));
     await mount();
     set({ boot: { ...S.boot, platform: 'android' }, settings: { ...S.settings, graphics: 'vanilla' } });

@@ -149,6 +149,7 @@ Other openOMSI map files (`openomsi_weather.cfg`, `openomsi_climate.cfg`, `openo
 | `[standarddepot]`, `[moneysystem]`, `[ticketpack]` | Default depot, currency and ticket files |
 | `[repair_time_min]`, `[years]`, `[realyearoffset]` | Repair time, year range, year offset |
 | `[pax_late_tolerance_min] minutes` | How late a bus may be before boarders complain; overrides the player's setting, 0 off |
+| `[openomsi_traffic] country` | openOMSI: the traffic laws the AI keeps on top of OMSI's behaviour: `omsi` (default, also without the keyword or with an unknown code), `br`, `us` (right turn on red after a halt, when nothing comes; at an all-way stop the cars go in the order they halted), `de` and `gb` (cars let a bus indicating out of its stop pull out); see `ai_traffic/laws.rs` |
 | `[backgroundimage]` | Editor background picture |
 | `[groundtex]` | A ground texture (below) |
 | `[addseason] kind start end` | Season by day of year (see [Seasons](#seasons)) |
@@ -532,6 +533,7 @@ asphalt.bmp
 | --- | --- |
 | `[length]` | Segment length |
 | `[texture]`, `[matl_alpha]` | A texture of the profile, and its alpha mode |
+| `[wet]` | The last texture is a sealed road surface: it keeps rain reflections even without a `[path]` (openOMSI) |
 | `[scaleTexByLength]`, `[patchwork_chain]` | Texture mapping |
 | `[heightprofile]` | Height profile the wheels may stand on |
 | `[profile]`, `[profilepnt] x z u v` | Cross-section points (extruded as they are) |
@@ -847,6 +849,31 @@ door_0
 - OMSI evaluates rotations in its left-handed Direct3D frame. In a right-handed frame
   (x right, y forward, z up) every angle changes sign.
 
+For an openOMSI vehicle, add the standalone line `openomsi_cab_wheel` at column zero
+inside each `[newanim]` rotation that should follow the driver's physical wheel:
+
+```text
+[newanim]
+origin_from_mesh
+anim_rot
+Axle_Steering_0_L
+1450
+openomsi_cab_wheel
+```
+
+Keep the model's existing variable, origin and factor. The marked rotation uses the
+physical wheel's position only when its configured axis supplies steering. It returns
+to the scripted animation when the axis stops steering. The live position maps the full
+input range to the animation's axle-lock span, so use the marker
+on rotations authored with an axle angle in radians. Mark the rim and any separately
+animated parts that turn with it. Leave road wheels and other rotations as they are.
+During the regular animation tick, physical-wheel tracking bypasses `delay` and
+`maxspeed` on these rotations. The local player's marked meshes and their animation
+children use the usual model transforms. The configured cab rotation sets the span,
+or the model's axle-lock span when it is set to Automatic. To match physical degrees,
+set the cab range to the physical wheel's calibrated lock-to-lock range. The script
+variable and axle physics keep their normal values.
+
 ### Materials
 
 **`[matl] texture index`** starts a material slot. Commands after it change that slot.
@@ -1056,7 +1083,7 @@ A `[mesh]` may also name a **glTF 2.0** (`.gltf` with its `.bin`, or `.glb`), **
 ASCII) or **Wavefront OBJ** (with its `.mtl`) file. These are right-handed with y up; openOMSI
 turns z round, so a model built in Blender with the front along +y comes in facing the way it
 faced in the modeller. glTF and FBX bring their colour textures (as files or packed), skins and
-morph targets; OBJ brings `Kd`, `d`/`Tr` and `map_Kd`. See [Tutorial 5: your own models](MAPPER_MODELS.md).
+morph targets; OBJ brings `Kd`, `d`/`Tr` and `map_Kd`.
 
 ## Scripts (.osc)
 
@@ -1134,10 +1161,10 @@ A `$` word that is not a string operator compiles to nothing, silently (a lone `
 - Only `{end}` ends a block. A block without it runs on into the next block's code, across
   script files too (the Opel Manta's `antrieb_frame` into `calc_eng_M`), through the words
   before the next file's first header, at the same macro depth.
-- Block words are case-sensitive: `{End}` is not `{end}`.
-- A `(M.L.name)` finds only a macro defined **below** it, in the script files taken in their
-  listed order (Omsi.exe builds the word stream from its end). A macro defined above its call,
-  or the macro itself, is `macroinvalid`, and the call does nothing.
+- Block words are case-insensitive: `{End}`, `{EndIf}` and `{Macro:name}` work as their lower-case
+  forms (as in openOMSI up to 0.3.58; 0.3.59 to 0.3.61 read them case-sensitively).
+- A `(M.L.name)` resolves a macro regardless of its definition order. An unknown macro
+  produces `macroinvalid`, and the call does nothing.
 - `{if}` ... `{else}` ... `{endif}` tests `st[0] != 0` and does **not** pop it. The stock
   scripts depend on it (`(L.L.bremse_feststell) {if} ! (S.L.bremse_feststell)`).
 - A reached `{else}` jumps to the next `{endif}`, even when a stray `{endif}` already closed its
@@ -1207,6 +1234,7 @@ are in [PBR materials](PBR.md).
 | --- | --- |
 | `[terrainmapping]` | Map the texture in world coordinates |
 | `[moisture]` | The surface darkens when it rains |
+| `[wet]` | The surface holds a rain film without `[moisture]`, even with no `[path]` or when painted on the terrain (openOMSI); a painted layer's brush mask weights that film, while `[moisture]` paint keeps its old one; soil, grass and gravel still soak it up |
 | `[puddles]` | The surface collects puddles |
 | `[surface] n` | Material: 0 asphalt, 1 concrete, 2 cobblestone, 3 dirt, 4 grass, 5 gravel, 6 snow, 7 deep snow. Scripts read it as `Axle_SurfaceID_` |
 
@@ -1576,5 +1604,23 @@ as UTF-16 with a byte-order mark.
   mask: 1 the action gets the key's state every frame (throttle, brake, steering), 2 Shift,
   4 Ctrl. openOMSI adds 8 for Alt, which OMSI ignores.
 - `gamectrler.cfg`: `ctrl`, `axis`, `buttons`, `FFScale`.
+- To enable physical-wheel tracking for an explicitly marked model, add a section
+  `[openOMSI.WheelAxis]` to the corresponding `[ctrl]` device record, followed by its
+  zero-based steering axis slot (0–7) on the next line. The slot must already be bound to
+  steering on a non-gamepad device. Use its exact reported device name in the `[ctrl]`
+  record. Identical connected device names are treated as ambiguous. This declaration
+  is optional and does not change the
+  steering curve, dead zone, or force feedback configuration. For example, a device
+  whose first axis is bound to steering uses:
+
+  ```text
+  [openOMSI.WheelAxis]
+  0
+  ```
+
 - `options.cfg`: the `[performance_*]` keys and others. openOMSI imports what it uses; see
   [Launcher and settings](LAUNCHER.md).
+
+### Replacement for missing vehicle fonts
+
+In single player, Vehicle options → Display and driver → Missing font replacement lets the driver select an installed OMSI bitmap font by its internal name. Existing working fonts take priority. The choice is stored locally per vehicle file and can be reset to Original. Text textures refresh on the next update, including on coupled sections. Script textures may need the vehicle reloaded if the script cached a missing font index at initialization; the adjacent Reload control applies the saved choice before the script initializes. Explicitly sized matrix fonts prefer a matching size in the selected family and otherwise adapt the replacement to the requested cell size. Rescan installed fonts discovers new `.oft` files in nested Fonts folders and clears cached missing-font results, while keeping working decoded fonts shared. Scanning happens on request, never every frame. No original content is changed.

@@ -23,50 +23,9 @@ static SAFER_TRIED: AtomicBool = AtomicBool::new(false);
 /// Where the app keeps what a person puts on the phone for it.
 pub const SHARED: &str = "/storage/emulated/0/openOMSI";
 
-/// mX Graphics, read once for the process: `android_main` and the launcher page's bridge
-/// (`android_launcher`) go to the same game, whichever of them asks first.
-static MX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-
-/// Whether this process runs the game on mX (see [`MX`]); asked by the launcher page's
-/// bridge, which can be called before `android_main` has read the settings.
-pub(crate) fn mx_selected() -> bool {
-    *MX.get_or_init(|| files_dir().is_some_and(|home| crate::startup::mx_graphics_in(&home)))
-}
-
-/// The app's internal data folder (`Context.getFilesDir`, what `AndroidApp::internal_data_path`
-/// gives `android_main`), asked through JNI.
-fn files_dir() -> Option<PathBuf> {
-    use jni::objects::{JObject, JString};
-    let ctx = ndk_context::android_context();
-    // SAFETY: the VM and the activity ndk_context was given live as long as the program
-    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
-    let mut env = vm.attach_current_thread().ok()?;
-    let activity = std::mem::ManuallyDrop::new(unsafe { JObject::from_raw(ctx.context().cast()) });
-    let dir = env
-        .call_method(&*activity, "getFilesDir", "()Ljava/io/File;", &[])
-        .and_then(|v| v.l());
-    let path = dir.and_then(|d| {
-        env.call_method(&d, "getAbsolutePath", "()Ljava/lang/String;", &[])
-            .and_then(|v| v.l())
-    });
-    let Ok(path) = path else {
-        let _ = env.exception_clear();
-        return None;
-    };
-    let path: String = env.get_string(&JString::from(path)).ok()?.into();
-    Some(PathBuf::from(path))
-}
-
 #[unsafe(no_mangle)]
 #[rustfmt::skip]
 fn android_main(app: AndroidApp) {
-    // mX Graphics on: the game is mX's, wgpu is not touched
-    if *MX.get_or_init(|| {
-        app.internal_data_path()
-            .is_some_and(|home| crate::startup::mx_graphics_in(&home))
-    }) {
-        return openomsi_game_mx::android::android_main(app);
-    }
     crate::view_sync::install_sim_decoder();
     crate::startup::install_scene_settings();
     // an error is also written where a person finds it without a computer:
@@ -84,7 +43,9 @@ fn android_main(app: AndroidApp) {
         let text = format!("the game stopped on an error (build {BUILD}): {info}\n{backtrace}");
         log::error!("{text}");
         omsi_platform::diagnostics::panicked(omsi_platform::diagnostics::panic_report(info, &backtrace));
-        for f in &crash_files {
+        // (the content folder, once it is chosen: the Google Play build's is not SHARED)
+        let content = omsi_cfg::flags::OMSI_CONTENT.live_os().map(|d| PathBuf::from(d).join("crash.log"));
+        for f in crash_files.iter().chain(&content) {
             let _ = std::fs::write(f, &text);
         }
     }));
@@ -117,15 +78,21 @@ fn android_main(app: AndroidApp) {
     rescue_update();
     // the content folder (mods, archives, screenshots): on the shared storage when the
     // app may write there, else in the app's own folder on it
-    let shared = PathBuf::from(SHARED);
+    // (Google Play refuses a game access to all files: its build keeps to the app's own folder
+    // in Android/data, which a computer reaches over USB; Android/media is policed by the media provider)
+    let shared = if omsi_platform::updater::STORE_BUILD { content_folder().unwrap_or_default() } else { PathBuf::from(SHARED) };
     let content = if std::fs::create_dir_all(&shared).is_ok() && is_writable(&shared) {
         shared
     } else {
-        log::warn!("{SHARED} cannot be written (no access to the storage yet): the content folder is the app's own");
+        log::warn!("{} cannot be written (no access to the storage yet): the content folder is the app's own", shared.display());
         app.external_data_path().unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()))
     };
     unsafe { std::env::set_var("OMSI_CONTENT", &content) };
-    let _ = std::fs::write(content.join("README.txt"), README);
+    let legacy = content.to_string_lossy().contains("/Android/media/");
+    if legacy {
+        log::warn!("content in {} (Play install from before the move): {}", content.display(), MOVE_TO_DATA.trim());
+    }
+    let _ = std::fs::write(content.join("README.txt"), if legacy { format!("{README}\n{MOVE_TO_DATA}") } else { README.to_string() });
     // (beside the start, not before it: a folder read and a file written for each of the
     // content folder's folders, on a slow card storage while the screen stayed empty)
     {
@@ -274,7 +241,7 @@ impl log::Log for TeeLogger {
 
 /// A system property (`ro.product.model` ...), for the log's first lines.
 #[rustfmt::skip]
-fn prop(name: &str) -> String {
+pub(crate) fn prop(name: &str) -> String {
     unsafe extern "C" {
         fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> i32;
     }
@@ -284,6 +251,17 @@ fn prop(name: &str) -> String {
         return String::new();
     }
     unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned()
+}
+
+/// The phone's heat (see `omsi_platform::heat`) and whether the battery saver is on.
+#[rustfmt::skip]
+pub(crate) fn thermal() -> (&'static str, bool) {
+    let saver = with_activity(|env, activity| {
+        let service = env.new_string("power")?;
+        let power = env.call_method(activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[(&service).into()])?.l()?;
+        env.call_method(&power, "isPowerSaveMode", "()Z", &[])?.z()
+    }).unwrap_or(false);
+    (omsi_platform::heat::status(), saver)
 }
 
 /// When the app's previous run closed while a drive was going (a game started from the
@@ -373,6 +351,12 @@ a folder or a .zip, .7z or .rar from the launcher's Mods page. Screenshots are w
 The folders here hold a .nomedia file so that the gallery leaves the game's textures alone:\n\
 they are not photos - deleting them breaks buses and maps.\n";
 
+/// For a Play install from before its folder moved to Android/data (`OmsiActivity.contentFolder`).
+const MOVE_TO_DATA: &str = "This folder is the one openOMSI used before it moved to Android/data/org.openomsi.game/files.\n\
+It is still read while that folder's OMSI 2 has no map, but Android may refuse the game some textures here.\n\
+To move: from a computer over USB, copy everything in this folder into Android/data/org.openomsi.game/files,\n\
+start openOMSI once to check the maps are there, then delete this folder.\n";
+
 /// The launcher page, or the game in the window under it.
 struct Shell {
     game: Option<Box<App>>,
@@ -416,6 +400,10 @@ impl Shell {
             // (the launcher page over the window again)
             crate::android_launcher::session_ended();
             self.spare = window;
+            return;
+        }
+        // (an OMSI_AUTOSTART duty waits for the page, which would otherwise come up over it)
+        if omsi_cfg::flags::OMSI_AUTOSTART.is_set() && !crate::android_launcher::page_ready() {
             return;
         }
         let Some(line) = omsi_launcher_lib::take_in_process_launch() else { return };
@@ -475,6 +463,7 @@ impl Shell {
         let window = self.spare.take();
         app.create_window(event_loop, window);
         self.game = Some(Box::new(app));
+        crate::android_launcher::launched();
     }
 }
 
@@ -531,8 +520,7 @@ impl ApplicationHandler for Shell {
     }
 
     fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
-        log::warn!("the system is short of memory");
-        crate::memory::release_free_memory();
+        crate::memory::system_short_of_memory(self.game.as_deref());
     }
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
@@ -707,6 +695,29 @@ fn call_activity_int(name: &str, arg: i32) -> Option<()> {
     Some(())
 }
 
+/// What the camera cut-out covers of the window's edges, in pixels (left, top, right,
+/// bottom), as `OmsiActivity.safeInsets` packs them. The window is drawn under the cut-out
+/// (the short edges'), so the controls and the menus are laid out beside it: with nothing
+/// said here a landscape phone's punch hole sat over the left-hand buttons. Asked of Java
+/// at most twice a second (the layout asks every frame).
+#[rustfmt::skip]
+pub(crate) fn safe_insets() -> (f32, f32, f32, f32) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
+    let now = Instant::now();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let packed = match *last {
+        Some((at, v)) if now.duration_since(at) < Duration::from_millis(500) => v,
+        _ => {
+            let v = with_activity(|env, activity| env.call_method(activity, "safeInsets", "()J", &[])?.j()).unwrap_or(0) as u64;
+            *last = Some((now, v));
+            v
+        }
+    };
+    crate::platform::unpack_insets(packed)
+}
+
 /// Ask for the microphone (voice chat) if it is not allowed yet.
 #[rustfmt::skip]
 pub(crate) fn request_microphone() {
@@ -741,6 +752,15 @@ fn with_activity<R>(f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> 
     }
     std::mem::forget(activity);
     r.ok()
+}
+
+#[rustfmt::skip]
+fn content_folder() -> Option<PathBuf> {
+    let dir = with_activity(|env, activity| {
+        let s: jni::objects::JString = env.call_method(activity, "contentFolder", "()Ljava/lang/String;", &[])?.l()?.into();
+        Ok(String::from(env.get_string(&s)?))
+    })?;
+    (!dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
 /// Hand the downloaded APK to the system's package installer (`OmsiActivity.installApk`):

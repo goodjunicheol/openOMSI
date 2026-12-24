@@ -148,6 +148,7 @@ impl PeopleSim {
                 length: 30.0,
                 lane,
                 was_near: false,
+                out_of_reach: 0.0,
                 near: false,
                 clock_ms: 0.0,
                 want: 0,

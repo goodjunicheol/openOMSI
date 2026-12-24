@@ -6,9 +6,6 @@ use super::*;
 impl App {
     /// Show one of the menu's lists in the chooser (see `game_lists`).
     pub(crate) fn open_list(&mut self, kind: crate::game_lists::ListKind) {
-        if matches!(kind, crate::game_lists::ListKind::GraphicsConfirm(_)) {
-            crate::game_lists::arm_graphics_confirmation(self);
-        }
         crate::game_lists::forget_page_titles(self);
         // (a search belongs to its list; `chooser_pick` has taken the kind when it goes on)
         if self.menus.list_kind.as_ref().is_some_and(|k| *k != kind) {
@@ -26,6 +23,11 @@ impl App {
             if self.menus.menu_edit_icao {
                 crate::platform::text_input(self.window.as_deref(), false);
                 self.menus.menu_edit_icao = false;
+                self.menus.menu_edit = None;
+            }
+            if self.menus.menu_edit_ws_host.is_some() {
+                crate::platform::text_input(self.window.as_deref(), false);
+                self.menus.menu_edit_ws_host = None;
                 self.menus.menu_edit = None;
             }
             if matches!(
@@ -53,11 +55,17 @@ impl App {
         } else {
             0
         });
+        if let Some(k) = crate::game_lists::place_list::start(self) {
+            self.menus.chooser = Some(k);
+        }
     }
 
     /// Left or Right on line `k` of a list, or a click on the arrows round its value: its
     /// setting one step down (`-`) or up (`+`), see `game_lists::ADJUST`; other lines stay.
     pub(crate) fn chooser_adjust(&mut self, k: usize, dir: &str) {
+        if crate::game_lists::place_list::fold(self, k, dir == "+") {
+            return;
+        }
         let Some(action) = self
             .menus
             .admin_list
@@ -112,6 +120,7 @@ impl App {
     pub(crate) fn start_icao_edit(&mut self) {
         self.menus.menu_edit = Some(String::new());
         self.menus.menu_edit_icao = true;
+        self.menus.menu_edit_ws_host = None;
         crate::platform::text_input(self.window.as_deref(), true);
     }
     pub(crate) fn apply_icao_edit(&mut self) {
@@ -136,6 +145,107 @@ impl App {
             ));
         } else if !code.is_empty() {
             self.service_msg = Some(("ICAO must be exactly 4 letters".into(), 3.0));
+        }
+        self.refresh_list();
+    }
+
+    fn ws_host_edit_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Escape => {
+                self.menus.menu_edit = None;
+                self.menus.menu_edit_ws_host = None;
+                crate::platform::text_input(self.window.as_deref(), false);
+            }
+            KeyCode::Backspace | KeyCode::Delete => {
+                if let Some(d) = self.menus.menu_edit.as_mut() {
+                    d.pop();
+                }
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                self.apply_ws_host_edit();
+                return;
+            }
+            _ => {}
+        }
+        self.refresh_list();
+    }
+    pub(crate) fn ws_host_edit_text(&mut self, text: &str) {
+        if self.menus.menu_edit_ws_host.is_none() {
+            return;
+        }
+        if let Some(d) = self.menus.menu_edit.as_mut() {
+            for c in text.chars().filter(|c| !c.is_control()) {
+                if d.len() >= 120 {
+                    break;
+                }
+                d.push(c);
+            }
+        }
+        self.refresh_list();
+    }
+    pub(crate) fn start_ws_host_edit(&mut self, n: usize) {
+        if n >= 3 {
+            return;
+        }
+        let cur = match n {
+            0 => self.settings.ws_host_1.clone(),
+            1 => self.settings.ws_host_2.clone(),
+            _ => self.settings.ws_host_3.clone(),
+        };
+        self.menus.menu_edit = Some(cur);
+        self.menus.menu_edit_ws_host = Some(n);
+        self.menus.menu_edit_icao = false;
+        self.menus.menu_edit_number = false;
+        self.menus.menu_edit_ident = false;
+        crate::platform::text_input(self.window.as_deref(), true);
+        self.refresh_list();
+    }
+    pub(crate) fn apply_ws_host_edit(&mut self) {
+        let Some(n) = self.menus.menu_edit_ws_host.take() else {
+            return;
+        };
+        let raw = self
+            .menus
+            .menu_edit
+            .take()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        crate::platform::text_input(self.window.as_deref(), false);
+        match omsi_plugin::ws::normalize_host(&raw) {
+            Ok(host) => {
+                let value = host.unwrap_or_default();
+                match n {
+                    0 => self.settings.ws_host_1 = value,
+                    1 => self.settings.ws_host_2 = value,
+                    _ => self.settings.ws_host_3 = value,
+                }
+                let key = match n {
+                    0 => "ws_host_1",
+                    1 => "ws_host_2",
+                    _ => "ws_host_3",
+                };
+                crate::game_lists::remember_setting(
+                    key,
+                    match n {
+                        0 => &self.settings.ws_host_1,
+                        1 => &self.settings.ws_host_2,
+                        _ => &self.settings.ws_host_3,
+                    },
+                );
+                omsi_plugin::ws::set_setting_hosts(&[
+                    self.settings.ws_host_1.clone(),
+                    self.settings.ws_host_2.clone(),
+                    self.settings.ws_host_3.clone(),
+                ]);
+                self.service_msg = Some((
+                    omsi_ui::tr("WebSocket host allow-list updated").into_owned(),
+                    3.0,
+                ));
+            }
+            Err(e) => {
+                self.service_msg = Some((e, 4.0));
+            }
         }
         self.refresh_list();
     }
@@ -176,6 +286,7 @@ impl App {
     pub(crate) fn start_number_edit(&mut self) {
         self.menus.menu_edit = Some(String::new());
         self.menus.menu_edit_number = true;
+        self.menus.menu_edit_ws_host = None;
         self.menus.menu_edit_ident = false;
         crate::platform::text_input(self.window.as_deref(), true);
     }
@@ -238,6 +349,7 @@ impl App {
     pub(crate) fn start_ident_edit(&mut self) {
         self.menus.menu_edit = Some(String::new());
         self.menus.menu_edit_ident = true;
+        self.menus.menu_edit_ws_host = None;
         self.menus.menu_edit_number = false;
         crate::platform::text_input(self.window.as_deref(), true);
     }
@@ -345,6 +457,17 @@ impl App {
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 if let Some(t) = self.menus.menu_edit.take() {
                     crate::platform::text_input(self.window.as_deref(), false);
+                    // (the plate typed for a vehicle being placed: it is placed now, #3003)
+                    if let Some(crate::game_lists::ListKind::PlacePlate(bus, paint, hof)) =
+                        self.menus.list_kind.clone()
+                    {
+                        // (the list goes, as when one of its lines is picked)
+                        self.menus.admin_list = None;
+                        self.menus.list_kind = None;
+                        self.menus.chooser = None;
+                        crate::game_lists::place_plate::place(self, &bus, &paint, &hof, &t);
+                        return;
+                    }
                     if matches!(
                         self.menus.list_kind,
                         Some(crate::game_lists::ListKind::SaveSlots)
@@ -400,7 +523,9 @@ impl App {
         if !matches!(
             self.menus.list_kind,
             Some(
-                crate::game_lists::ListKind::RouteNumbers | crate::game_lists::ListKind::SaveSlots
+                crate::game_lists::ListKind::RouteNumbers
+                    | crate::game_lists::ListKind::SaveSlots
+                    | crate::game_lists::ListKind::PlacePlate(..)
             )
         ) || self.menus.menu_edit.is_none()
         {
@@ -465,6 +590,7 @@ impl App {
                 let t = self.clock.time;
                 let day_start = t - t.rem_euclid(86400.0);
                 self.shift_clock(day_start + (h * 3600 + m * 60 + sec) as f64 - t);
+                crate::admin::waiting_people_for_the_time(self);
                 self.service_msg = Some((
                     omsi_ui::i18n::tr_fill(
                         "Clock: {time}",
@@ -517,6 +643,7 @@ impl App {
     pub(crate) fn close_list(&mut self) {
         self.shell.clear_bus_preview();
         self.shell.ui.dismiss_popups();
+        self.menus.graphics_popup = None;
         // A programmatic close cannot silently keep an unconfirmed graphics preview.
         if self.menus.graphics_before.is_some() {
             crate::game_lists::cancel_graphics_changes(self);
@@ -530,6 +657,10 @@ impl App {
             crate::platform::text_input(self.window.as_deref(), false);
         }
         self.menus.menu_edit_icao = false;
+        if self.menus.menu_edit_ws_host.is_some() {
+            crate::platform::text_input(self.window.as_deref(), false);
+        }
+        self.menus.menu_edit_ws_host = None;
         if self.menus.menu_edit_number {
             crate::platform::text_input(self.window.as_deref(), false);
         }
@@ -554,7 +685,7 @@ impl App {
             Some(ListKind::Options(_)) => ListKind::Options(i),
             Some(ListKind::Vehicle(_)) => ListKind::Vehicle(i),
             Some(ListKind::World(_)) => ListKind::World(i),
-            Some(ListKind::Keyboard(_)) => ListKind::Keyboard(i.min(1)),
+            Some(ListKind::Keyboard(_)) => ListKind::Keyboard(i.min(2)),
             Some(ListKind::ControllerDevices(_)) => ListKind::ControllerDevices(
                 i.min(crate::game_controller_menu::COMMON_TABS.len() - 1),
             ),
@@ -719,6 +850,8 @@ impl App {
                 self.search_edit_key(code);
             } else if self.menus.menu_edit_icao {
                 self.icao_edit_key(code);
+            } else if self.menus.menu_edit_ws_host.is_some() {
+                self.ws_host_edit_key(code);
             } else if self.menus.menu_edit_number {
                 self.number_edit_key(code);
             } else if self.menus.menu_edit_ident {
@@ -728,6 +861,7 @@ impl App {
                 Some(
                     crate::game_lists::ListKind::RouteNumbers
                         | crate::game_lists::ListKind::SaveSlots
+                        | crate::game_lists::ListKind::PlacePlate(..)
                 )
             ) {
                 self.route_edit_key(code);
@@ -787,25 +921,7 @@ impl App {
                 }
             }
             KeyCode::Escape if self.menus.graphics_before.is_some() => {
-                let kind = self.menus.list_kind.clone();
-                match kind {
-                    Some(crate::game_lists::ListKind::GraphicsConfirm(tab)) => {
-                        crate::game_lists::cancel_graphics_changes(self);
-                        self.open_list(crate::game_lists::ListKind::Options(tab));
-                    }
-                    Some(crate::game_lists::ListKind::Options(tab)) => {
-                        self.open_list(crate::game_lists::ListKind::GraphicsConfirm(tab));
-                    }
-                    _ => {
-                        self.open_list(crate::game_lists::ListKind::GraphicsConfirm(
-                            crate::game_lists::tab_of(
-                                self,
-                                crate::game_lists::ListKind::Options(0),
-                                "Graphics",
-                            ),
-                        ));
-                    }
-                }
+                crate::game_lists::open_graphics_popup(self);
             }
             KeyCode::Escape => {
                 if self.menus.tours_list() {
@@ -814,6 +930,7 @@ impl App {
                     self.menus.chooser = None;
                     self.menus.admin_list = None;
                     self.menus.list_kind = None;
+                    self.forget_search();
                 }
             }
             KeyCode::ArrowUp | KeyCode::KeyW => {
@@ -1044,6 +1161,7 @@ impl App {
             let Some((_, action)) = list.get(k).cloned() else {
                 return;
             };
+            crate::game_lists::place_list::remember(self, &kind, k, &action);
             match crate::game_lists::run(self, &kind, &action) {
                 Some(next) => {
                     let keep = next == kind;
@@ -1069,6 +1187,7 @@ impl App {
                         kind,
                         crate::game_lists::ListKind::Tours(..)
                             | crate::game_lists::ListKind::Numbers
+                            | crate::game_lists::ListKind::Plates
                             | crate::game_lists::ListKind::Destinations
                             | crate::game_lists::ListKind::RouteNumbers
                             | crate::game_lists::ListKind::Hofs

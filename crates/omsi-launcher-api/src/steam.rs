@@ -49,8 +49,9 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
     }))
 }
 
+/// The sign-in, in the settings folder (#3172: the one chosen for this installation).
 fn account_path() -> PathBuf {
-    auth::default_account_path()
+    core::data_dir().join("steam.json")
 }
 
 /// Where a download goes unless the page says otherwise.
@@ -63,6 +64,18 @@ fn err(e: anyhow::Error) -> String {
 }
 
 pub fn status() -> Answer {
+    if !omsi_steam::CONTENT_DOWNLOADS_ENABLED {
+        return Ok(json!({
+            "available": false,
+            "disabled_reason": omsi_steam::CONTENT_DOWNLOADS_DISABLED_REASON,
+            "default_folder": default_folder(),
+            "account": null,
+            "login": "disabled",
+            "qr": null,
+            "qr_url": null,
+            "download": null,
+        }));
+    }
     let account = auth::load_account(&account_path())
         .ok()
         .flatten()
@@ -85,6 +98,7 @@ pub fn status() -> Answer {
             })
         });
         json!({
+            "available": true,
             "account": account,
             "login": s.login,
             "qr": s.qr,
@@ -98,6 +112,7 @@ pub fn status() -> Answer {
 
 /// Starts a QR sign-in (a running one is left as it is).
 pub fn login() -> Answer {
+    omsi_steam::ensure_content_downloads_enabled().map_err(err)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let started = with(|s| {
         if matches!(s.login, "waiting" | "scanned") {
@@ -193,6 +208,7 @@ fn session() -> Result<Session, String> {
 /// What the account has of OMSI 2: the base game and every DLC (owned or not), with the
 /// sizes per language.
 pub fn library(refresh: bool) -> Answer {
+    omsi_steam::ensure_content_downloads_enabled().map_err(err)?;
     let cached = with(|s| if refresh { None } else { s.library.clone() });
     let depots = match cached {
         Some(d) => d,
@@ -262,6 +278,7 @@ pub fn library(refresh: bool) -> Answer {
 /// Downloads the base game and the DLC in `dlc` in `language` into `folder` (empty: the
 /// default one), then makes it the OMSI 2 folder.
 pub fn download(folder: String, language: String, dlc: Vec<u32>) -> Answer {
+    omsi_steam::ensure_content_downloads_enabled().map_err(err)?;
     let folder = if folder.trim().is_empty() {
         default_folder()
     } else {
@@ -356,4 +373,44 @@ pub fn cancel() -> Answer {
         }
     });
     status()
+}
+
+#[cfg(test)]
+mod suspension_tests {
+    use super::*;
+
+    #[test]
+    fn status_reflects_content_download_availability() {
+        let current = status().unwrap();
+        assert_eq!(current["available"], omsi_steam::CONTENT_DOWNLOADS_ENABLED);
+        assert!(current["default_folder"].is_string());
+    }
+
+    #[test]
+    fn disabled_requests_never_start_login_or_download_jobs() {
+        if omsi_steam::CONTENT_DOWNLOADS_ENABLED {
+            return;
+        }
+        assert_eq!(status().unwrap()["available"], false);
+        assert_eq!(status().unwrap()["login"], "disabled");
+        // Native Apple clients decode this required field even while downloads are disabled.
+        assert!(status().unwrap()["default_folder"].is_string());
+        assert_eq!(
+            login().unwrap_err(),
+            omsi_steam::CONTENT_DOWNLOADS_DISABLED_REASON
+        );
+        assert_eq!(
+            library(false).unwrap_err(),
+            omsi_steam::CONTENT_DOWNLOADS_DISABLED_REASON
+        );
+        assert_eq!(
+            download(String::new(), String::new(), vec![]).unwrap_err(),
+            omsi_steam::CONTENT_DOWNLOADS_DISABLED_REASON
+        );
+        with(|s| {
+            assert!(s.login_cancel.is_none());
+            assert!(s.download.is_none());
+            assert!(s.library.is_none());
+        });
+    }
 }

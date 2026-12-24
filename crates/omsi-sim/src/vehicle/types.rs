@@ -422,6 +422,15 @@ impl VehicleType {
         (hi.y > lo.y).then_some((lo, hi))
     }
 
+    /// Its `[boundingbox]`, else the model's box, as Omsi.exe takes it (most `.ovh` have none).
+    pub fn body_box(&self) -> Option<[f32; 6]> {
+        self.def.bounding_box.or_else(|| {
+            let (lo, hi) = self.model_box()?;
+            let (s, m) = (hi - lo, (hi + lo) * 0.5);
+            Some([s.x, s.y, s.z, m.x, m.y, m.z])
+        })
+    }
+
     /// Half its length as Omsi.exe keeps it (type +0xd4): half the `[boundingbox]`'s
     /// length, else half the model's.
     pub fn half_length(&self) -> Option<f32> {
@@ -497,35 +506,7 @@ impl VehicleType {
                 let p = mesh_path(root, &dir, &model_dir, &md.file);
                 match omsi_o3d::load_mesh(&p) {
                     Ok(m) => {
-                        let skin: Vec<SkinBone> = if md.smooth_skin {
-                            m.bones
-                                .iter()
-                                .map(|b| {
-                                    let id = md
-                                        .bones
-                                        .iter()
-                                        .find(|(n, _)| n.trim().eq_ignore_ascii_case(b.name.trim()))
-                                        .map(|(_, id)| *id)
-                                        .filter(|id| *id >= 0);
-                                    SkinBone {
-                                        def_index: id.map(|id| start + id as usize),
-                                        weights: b
-                                            .weights
-                                            .iter()
-                                            .map(|w| (w.vertex, w.weight))
-                                            .collect(),
-                                    }
-                                })
-                                .collect()
-                        } else {
-                            Vec::new()
-                        };
-                        // (a mesh none of whose bones is bound moves as a rigid one)
-                        let skin = if skin.iter().any(|b| b.def_index.is_some()) {
-                            skin
-                        } else {
-                            Vec::new()
-                        };
+                        let skin = skin_bones(md, &m, start);
                         let pack = winding_pack(&p);
                         match omsi_geometry::positive_det_faces_forward(&m) {
                             Some(forward) => votes
@@ -1139,6 +1120,25 @@ pub(crate) fn raw_name(name: &str) -> String {
         })
         .collect()
 }
+
+/// An `[alphascale]` of a rain film on glass: `Rain_Window_…_Wetness`, or
+/// `Rain_Roofhatch_Norm_Wetness` on a roof hatch's glass, whose drops the airstream moves
+/// and nothing else (#3490).
+pub fn is_rain_layer(alphascale: &str) -> bool {
+    let v = alphascale.trim().to_ascii_lowercase();
+    v.starts_with("rain_window") || v.starts_with("rain_roofhatch")
+}
+
+/// The roof hatch's film (`Rain_Roofhatch_Norm_Wetness`, #3490).
+pub fn is_roof_hatch_layer(alphascale: &str) -> bool {
+    alphascale
+        .trim()
+        .eq_ignore_ascii_case("rain_roofhatch_norm_wetness")
+}
+
+/// A roof hatch's film follows the bus's own windows when its script has no variable of
+/// its own for it (#3490): what a bus written before the hatch's variable gives it.
+pub const ROOF_HATCH_FALLBACK: &str = "Rain_Window_Norm_Wetness";
 
 /// Index of the material slot a `[matl]` override refers to (texture name + nth occurrence).
 pub fn override_slot(materials: &[omsi_o3d::Material], o: &MaterialDef) -> Option<usize> {
@@ -1959,5 +1959,35 @@ mod legacy_trolley_tests {
         assert!(!shown(&model.meshes[2]));
         assert!(shown(&model.meshes[3]));
         assert!(!shown(&model.meshes[4]));
+    }
+}
+
+/// A smooth-skinned mesh's bones, each bound to the model's mesh of its name (`start`: the
+/// first mesh of the LOD), with its vertex weights. Empty for a rigid mesh, and for one none
+/// of whose bones is bound (it moves as a rigid one).
+fn skin_bones(md: &omsi_model::MeshDef, m: &omsi_o3d::Mesh, start: usize) -> Vec<SkinBone> {
+    if !md.smooth_skin {
+        return Vec::new();
+    }
+    let skin: Vec<SkinBone> = m
+        .bones
+        .iter()
+        .map(|b| {
+            let id = md
+                .bones
+                .iter()
+                .find(|(n, _)| n.trim().eq_ignore_ascii_case(b.name.trim()))
+                .map(|(_, id)| *id)
+                .filter(|id| *id >= 0);
+            SkinBone {
+                def_index: id.map(|id| start + id as usize),
+                weights: b.weights.iter().map(|w| (w.vertex, w.weight)).collect(),
+            }
+        })
+        .collect();
+    if skin.iter().any(|b| b.def_index.is_some()) {
+        skin
+    } else {
+        Vec::new()
     }
 }

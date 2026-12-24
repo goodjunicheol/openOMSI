@@ -182,7 +182,7 @@ Admins change it while the server runs with `passengers <factor>`. Nobody alread
 | `port` | `27015` | UDP port of the session. The same number on TCP carries the mods and players' buses. |
 | `web_port` | `27025` | TCP port of the web gateway: status, icon, WebSocket players, web panel. If it is taken, the server picks another and logs which. |
 | `max_players` | `16` | Player limit, 1 to 64. |
-| `tunnel` | `1` | Start a free Cloudflare quick tunnel in front of the web port and print its `https://….trycloudflare.com` address. The game downloads `cloudflared` if needed. |
+| `tunnel` | `1` | Start a free Cloudflare quick tunnel in front of the web port and print its `https://….trycloudflare.com` address. The game downloads `cloudflared` if needed. If the address does not answer, the server prints a backup one (`https://p-….openomsi.net`), where the web panel does not work. |
 | `public_address` | empty | Where players reach the web port without the tunnel ([below](#public-address)). |
 | `gateway_proxy_header` | `x-forwarded-for` | How a reverse proxy on this machine names a WebSocket player's address: `x-forwarded-for` or `cf-connecting-ip` ([below](#behind-a-reverse-proxy)). |
 
@@ -206,6 +206,7 @@ The address is shown to whoever asks the server's status.
 | `parked_buses` | `0` | How many uploaded buses stand parked in the world for any player to take ([below](#parked-buses)). 0 to 536. Needs `accept_uploads = 1`. |
 | `share_maps` | `0` (missing: `1`) | A player who joins without the server's map gets it from the server, with everything it uses ([below](#sharing-the-map)). |
 | `share_positions` | `0` | `GET /players` on the web port tells anyone the players' names, buses, lines and positions ([below](#web-endpoints)). |
+| `share_ai` | `0` | `GET /buses` on the web port tells anyone where the AI timetable buses are, with line, tour, trip and destination ([below](#web-endpoints)). No player data. |
 | `allow_player_teleport` | `0` | `1`: every player may teleport their **own** bus (F4 map, navigator map, start points). `0`: only admins and moderators. It never moves another player. |
 | `plugins` | empty | Plugins of the openOMSI plugin catalog the server suggests, by their catalog ids, separated by `;` ([below](#suggested-plugins)). |
 
@@ -318,6 +319,10 @@ Every bus is a list of files in `lan-store/vehicles/<fingerprint>.json`. Two ver
 - To forget a bus by hand, stop the server and delete its `.json`.
 
 `accept_uploads = 0` turns uploads off. A game hosting a session (not a dedicated server) takes its players' buses the same way.
+
+**What is never passed on.** A bus is not sent, not kept and not served when one of its models is a protected OMSI 2 mesh (the form payware ships in), when its author put a `noshare` marker file in its folder ([Sharing and paid content](MULTIPLAYER.md#sharing-and-paid-content)), or when it comes from a publisher pack that is protected or says it may not be passed on. The same holds for the map and what it uses, and for the buses of the `vehicles` list. A bus like that kept by an earlier version is removed when the server starts, and `server.log` says which and how much.
+
+**Who can read the files.** They travel encrypted and are kept sealed, but the key is on the server machine and openOMSI is open source: the operator can read what players send. Tell your players.
 
 ## Administration
 
@@ -586,6 +591,7 @@ The web port (`web_port`, also behind the tunnel) answers:
 | `GET /status` | JSON: `name`, `motd`, `map`, `players`, `max_players`, `version`, `date`, `time`, `weather`, `protocol`, `vehicles`, the announced fleet, `plugins` (the suggested catalog ids, when there are any), and `world` (AI cars, buses, parked cars, people walking, waiting and aboard, traffic and passenger density). |
 | `GET /icon.png` | The server icon. |
 | `GET /players` | Only with `share_positions = 1`, else `404`. |
+| `GET /buses` | Only with `share_ai = 1`, else `404`. |
 | WebSocket | Players joining over the web ([below](#websocket-players)). |
 | `/admin/`, `/api/admin/` | The [web panel](#web-panel) and its API. |
 | `POST /admin` | The [local tool](#local-tool-post-admin). |
@@ -605,6 +611,21 @@ The web port (`web_port`, also behind the tunnel) answers:
 | `lat`, `lon` | On a map with `[worldcoordinates]` (such as Berlin-Spandau), else `null`. |
 
 It is off by default: tell your players when you turn it on.
+
+`GET /buses` has the same CORS header and is refreshed every second, but tells only the AI timetable buses:
+
+| Field | Meaning |
+|---|---|
+| `id` | `ai-<id>` of the bus in the simulation, kept apart from player ids. |
+| `ai` | Always `true`, so a map can draw these buses like players. |
+| `bus`, `line`, `tour`, `destination` | Vehicle file, line, tour and the trip's terminus. |
+| `x`, `y`, `heading`, `speed_kmh` | World metres, degrees clockwise from north and speed. |
+| `trip` | The timetable trip (`.ttp`) file, empty when the bus drives none now. |
+| `next_stop_id`, `next_stop_index` | The map object and its index in the trip of the next stop, `null` when none is known. |
+| `delay_s` | Seconds behind (positive) or ahead of the timetable. |
+| `number` | The bus's fleet number, empty when its script has none. |
+
+It needs `share_ai = 1` and adds no player data; it is off by default.
 
 ### WebSocket players
 
@@ -696,6 +717,7 @@ Tell your players what is kept, for example in the `motd`. `server.cfg` lists th
 | Players' buses (`accept_uploads = 1`) | `~/.openomsi/lan-store` | `uploads_keep_days` after last use. |
 | Name, icon, map, players count, motd | The public list (`public_server = 1`) | Until three minutes after the server stops. |
 | Names, buses, lines, positions | Anyone asking `GET /players` (`share_positions = 1`) | Live only. |
+| AI buses' lines, tours, trips and positions | Anyone asking `GET /buses` (`share_ai = 1`) | Live only, no player data. |
 
 Voice is passed on and never recorded or decoded.
 A game hosting from the launcher cuts addresses in `game.log` the same way. Before a crash report becomes a GitHub issue, the launcher also removes the account's folder and name and the driver's name.

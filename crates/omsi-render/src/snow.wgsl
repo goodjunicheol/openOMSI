@@ -38,8 +38,8 @@ const LAYER_H = array<vec3<f32>, 3>(vec3<f32>(4.0, -2.5, 5.5), vec3<f32>(10.0, -
 
 @vertex
 fn vs_snow(@builtin(vertex_index) vid: u32, @builtin(instance_index) k: u32) -> SnowOut {
-    let corners = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
-    let c = corners[vid % 6u];
+    // (a strip of four vertices)
+    let c = vec2<f32>(f32(i32(vid & 1u) * 2 - 1), f32(i32(vid >> 1u) * 2 - 1));
     var out: SnowOut;
     out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0);
     let n0 = u32(sp.fall.z);
@@ -52,7 +52,10 @@ fn vs_snow(@builtin(vertex_index) vid: u32, @builtin(instance_index) k: u32) -> 
     }
     let lh = LAYER_H[layer];
     let size = vec3<f32>(2.0 * lh.x, 2.0 * lh.x, lh.z - lh.y);
+    let first = select(select(n0 + n1, n0, layer == 1u), 0u, layer == 0u);
+    let held = select(select(u32(sp.ext.x) - n0 - n1, n1, layer == 1u), n0, layer == 0u);
     let h1 = hash4(k * 2u + 1u);
+    let place = vec3<f32>(field_xy(h1.xy, k - first, held), h1.z);
     let h2 = hash4(k * 2u + 7919u);
     // the flake: its diameter, fall speed and sway
     let r = sp.fall.x;
@@ -66,7 +69,7 @@ fn vs_snow(@builtin(vertex_index) vid: u32, @builtin(instance_index) k: u32) -> 
     // then the copy of the field nearest the camera (the field's figures in the world's
     // own, modulo a kilometre, so that it stays put while the render origin moves)
     let world_cam = camera.cam_pos.xyz + vec3<f32>(camera.world_origin.xy, 0.0);
-    let start = h1.xyz * size;
+    let start = place * size;
     let drift = sp.wind.xyz * (0.6 * t) + vec3<f32>(cos(ph), sin(ph), 0.0) * sway - vec3<f32>(0.0, 0.0, fall * t);
     let lo = world_cam + vec3<f32>(-lh.x, -lh.x, lh.y);
     let q = lo + (((start + drift - lo) % size) + size) % size;
@@ -156,8 +159,8 @@ fn snow_none() -> SnowOutE {
 
 @vertex
 fn vs_snow_enhanced(@builtin(vertex_index) vid: u32, @builtin(instance_index) k: u32) -> SnowOutE {
-    let corners = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
-    let c = corners[vid % 6u];
+    // (a strip of four vertices)
+    let c = vec2<f32>(f32(i32(vid & 1u) * 2 - 1), f32(i32(vid >> 1u) * 2 - 1));
     if (k >= u32(sp.ext.x)) {
         return snow_veil(c * 0.5 + vec2<f32>(0.5), k - u32(sp.ext.x));
     }
@@ -167,7 +170,10 @@ fn vs_snow_enhanced(@builtin(vertex_index) vid: u32, @builtin(instance_index) k:
     let layer = select(select(2u, 1u, k < n0 + n1), 0u, k < n0);
     let lh = LAYER_H[layer];
     let size = vec3<f32>(2.0 * lh.x, 2.0 * lh.x, lh.z - lh.y);
+    let first = select(select(n0 + n1, n0, layer == 1u), 0u, layer == 0u);
+    let held = select(select(u32(sp.ext.x) - n0 - n1, n1, layer == 1u), n0, layer == 0u);
     let h1 = hash4(k * 2u + 1u);
+    let place = vec3<f32>(field_xy(h1.xy, k - first, held), h1.z);
     let h2 = hash4(k * 2u + 7919u);
     let h3 = hash4(k * 5u + 15485863u);
     // the flake: its diameter and fall speed as `vs_snow` has them - but a heavy fall's
@@ -182,7 +188,7 @@ fn vs_snow_enhanced(@builtin(vertex_index) vid: u32, @builtin(instance_index) k:
     let world_cam = camera.cam_pos.xyz + vec3<f32>(camera.world_origin.xy, 0.0);
     let lo = world_cam + vec3<f32>(-lh.x, -lh.x, lh.y);
     let base = sp.wind.xyz * (0.6 * t) - vec3<f32>(0.0, 0.0, fall * t);
-    let q0 = lo + (((h1.xyz * size + base - lo) % size) + size) % size;
+    let q0 = lo + (((place * size + base - lo) % size) + size) % size;
     // its sway, a slow circle, and its flutter, quicker and smaller, up and down as well;
     // and the gusts
     let ph = h2.w * 6.2831853 + (1.5 + 2.5 * h2.y) * t;
@@ -192,27 +198,25 @@ fn vs_snow_enhanced(@builtin(vertex_index) vid: u32, @builtin(instance_index) k:
     let g = precip_gust(q0.xy, t, sp.wind.xy, sp.ext.z);
     let q = q0 + sway + flutter + vec3<f32>(sp.wind.xy * (0.6 * g.x), 0.0);
     let p = q - vec3<f32>(camera.world_origin.xy, 0.0);
-    if (in_own_vehicle(p)) {
+    // every layer fades out at its edges, where its flakes come round again
+    let rel = q0 - lo;
+    let e = min(rel, size - rel) / (lh.x * 0.3);
+    let edge = clamp(min(min(e.x, e.y), e.z), 0.0, 1.0);
+    let ch = camera.view_proj * vec4<f32>(p, 1.0);
+    // (the frustum before the roof map's load: most of the field is out of the picture)
+    if (edge < 0.004 || ch.w < 0.05 || abs(ch.x) > 1.3 * ch.w || abs(ch.y) > 1.3 * ch.w || in_own_vehicle(p)) {
         return out;
     }
     // under a roof none; one about to land on the ground or a roof fades into it (the
     // surface would cut it in half)
     let clear = roof_clearance(p, sp.roof, sp.roof_on.x);
-    if (clear < -0.05) {
+    let fade = edge * smoothstep(-0.03, 0.04, clear);
+    if (clear < -0.05 || fade < 0.004) {
         return out;
     }
-    let landing = smoothstep(-0.03, 0.04, clear);
-    // every layer fades out at its edges, where its flakes come round again
-    let rel = q0 - lo;
-    let e = min(rel, size - rel) / (lh.x * 0.3);
-    let fade = clamp(min(min(e.x, e.y), e.z), 0.0, 1.0) * landing;
     let to_cam = camera.cam_pos.xyz - p;
     let dist = length(to_cam);
     let vdir = to_cam / max(dist, 0.001);
-    let ch = camera.view_proj * vec4<f32>(p, 1.0);
-    if (fade < 0.004 || ch.w < 0.05 || abs(ch.x) > 1.3 * ch.w || abs(ch.y) > 1.3 * ch.w) {
-        return out;
-    }
     let cu = camera.view_proj * vec4<f32>(p + camera.cam_up.xyz, 1.0);
     let px_per_m = max(abs(cu.y / cu.w - ch.y / ch.w) * 0.5 * sp.ext.w, 1e-3);
     // In focus a few metres off (the street the eye is on): nearer, a flake's blur grows to
@@ -258,8 +262,10 @@ fn snow_veil(c: vec2<f32>, panel: u32) -> SnowOutE {
         return out;
     }
     out.clip = camera.view_proj * vec4<f32>(v.xyz, 1.0);
-    out.uv = c;
-    out.shape = vec4<f32>(pow(sp.fall.x, 1.2) * 0.11 * (0.8 + 0.2 * ring), -1.0, 0.0, 0.0);
+    // (the gusts' sweep at the corners, as the rain's veil has it)
+    let g = precip_gust(v.xy + camera.world_origin.xy, sp.wind.w, sp.wind.xy, sp.ext.z);
+    out.uv = vec2<f32>(clamp(1.0 + 0.6 * g.y, 0.7, 1.3), 0.0);
+    out.shape = vec4<f32>(pow(sp.fall.x, 1.2) * 0.11 * select(0.8, 1.6, ring > 0.5), -1.0, 0.0, 0.0);
     out.pos = v.xyz;
     out.extra = vec4<f32>(1.0, v.w, ring, 0.0);
     return out;
@@ -286,7 +292,7 @@ fn veil_snow_alpha(in: SnowOutE) -> f32 {
     let d = in.pos - camera.cam_pos.xyz;
     let theta = atan2(d.y, d.x);
     let t = sp.wind.w;
-    let tang = vec2<f32>(-sin(theta), cos(theta));
+    let tang = vec2<f32>(-d.y, d.x) / max(length(d.xy), 1e-3);
     // The flakes beyond, each a speck a pixel or two across, falling a metre a second and
     // drifting with the wind: two lattices of specks, a fixed angle apart, each cell with a
     // flake of its own somewhere in it - more of them showing the harder it snows.
@@ -303,11 +309,10 @@ fn veil_snow_alpha(in: SnowOutE) -> f32 {
         let s = (1.0 - smoothstep(0.08, 0.22, length(fract(x) - centre))) * step(h.w, 0.35 + 0.5 * sp.fall.x);
         specks = max(specks, s * (0.5 + 0.5 * h.z));
     }
-    let g = precip_gust(in.pos.xy + camera.world_origin.xy, t, sp.wind.xy, sp.ext.z);
     // (as the rain's veil, rain.wgsl `veil_rain_alpha`: gentler gusts, kept to the horizon, and
     // little flat grey under the specks - looked up at, the panels stood in the sky as a ring
     // of pale sheets)
-    let sweep = clamp(1.0 + 0.6 * g.y, 0.7, 1.3);
+    let sweep = in.uv.x;
     let up = in.pos.z - camera.cam_pos.z;
     let height = smoothstep(-3.0, 3.0, up) * (1.0 - smoothstep(0.08, 0.3, up / r));
     return clamp(in.shape.x * (0.2 + 0.8 * specks) * sweep * height, 0.0, 1.0);

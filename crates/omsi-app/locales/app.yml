@@ -445,6 +445,10 @@ _version: 2
   en: "Sun shadows"
 "Detail texturing up close":
   en: "Detail texturing up close"
+"Ground bump from texture":
+  en: "Ground bump from texture"
+"Enhanced: terrain with no normal map gets fine relief from its own texture, so a low sun catches the grit in soil and the blades in grass":
+  en: "Enhanced: terrain with no normal map gets fine relief from its own texture, so a low sun catches the grit in soil and the blades in grass"
 "Clouds":
   en: "Clouds"
 "Fullscreen":
@@ -487,6 +491,20 @@ _version: 2
   en: "Good"
 "Random traffic":
   en: "Random traffic"
+"Traffic by time of day":
+  en: "Traffic by time of day"
+"Traffic at 00:00":
+  en: "Traffic at 00:00"
+"Traffic at 06:00":
+  en: "Traffic at 06:00"
+"Traffic at 09:00":
+  en: "Traffic at 09:00"
+"Traffic at 15:00":
+  en: "Traffic at 15:00"
+"Traffic at 18:00":
+  en: "Traffic at 18:00"
+"Multiplies the map traffic curve, with linear transitions between these times. 100% keeps the map unchanged.":
+  en: "Multiplies the map traffic curve, with linear transitions between these times. 100% keeps the map unchanged."
 "AI reaction time":
   en: "AI reaction time"
 "Navigator":
@@ -571,6 +589,10 @@ _version: 2
   en: "Passengers pay the exact fare"
 "Passengers react to bad driving":
   en: "Passengers react to bad driving"
+"Passengers board by the destination sign only":
+  en: "Passengers board by the destination sign only"
+"They get on only when the sign shows a destination that suits them, as in OMSI 2; off, a bus on duty also takes its line's passengers while its sign is not set":
+  en: "They get on only when the sign shows a destination that suits them, as in OMSI 2; off, a bus on duty also takes its line's passengers while its sign is not set"
 "They complain about rough driving and may get off at the next stop":
   en: "They complain about rough driving and may get off at the next stop"
 "Arrival announcements at the stop":
@@ -799,12 +821,18 @@ _version: 2
   en: "The Mods folder"
 "Installs":
   en: "Installs"
-"Nothing installed since the launcher started. Big archives are checked against the free disk space before anything is unpacked; a cancelled or failed install leaves nothing behind.":
-  en: "Nothing installed since the launcher started. Big archives are checked against the free disk space before anything is unpacked; a cancelled or failed install leaves nothing behind."
+"Nothing has been installed since the launcher started.":
+  en: "Nothing has been installed since the launcher started."
 "Cancel":
   en: "Cancel"
 "Content folder":
   en: "Content folder"
+"Cache folder":
+  en: "Cache folder"
+"Textures, map pictures and the shader cache: many files that may take gigabytes. Choose a folder on another drive to keep them off the system drive. Left empty, the settings folder's.":
+  en: "Textures, map pictures and the shader cache: many files that may take gigabytes. Choose a folder on another drive to keep them off the system drive. Left empty, the settings folder's."
+"Choose the cache folder":
+  en: "Choose the cache folder"
 "Reading...":
   en: "Reading..."
 "Archives used in place":
@@ -885,6 +913,10 @@ _version: 2
   en: "No quicksave yet (Ctrl+S saves one)"
 "This bus has no ticket desk camera":
   en: "This bus has no ticket desk camera"
+"Timetable camera":
+  en: "Timetable camera"
+"This bus has no timetable camera":
+  en: "This bus has no timetable camera"
 "Odometer":
   en: "Odometer"
 "Passenger":
@@ -1247,6 +1279,10 @@ _version: 2
   en: "Full lock at"
 "Cab wheel rotation":
   en: "Cab wheel rotation"
+"Cab wheel shake":
+  en: "Cab wheel shake"
+"How much the steering wheel in the cab shakes with the road's jolts and the bus's own shaking - what a force feedback wheel would let you feel, for steering with the mouse, the keys or a wheel without a motor":
+  en: "How much the steering wheel in the cab shakes with the road's jolts and the bus's own shaking - what a force feedback wheel would let you feel, for steering with the mouse, the keys or a wheel without a motor"
 "How far the steering wheel in the cab turns, lock to lock. Automatic = as the bus's own model; set it to your wheel's rotation so both turn alike. Some mod buses animate their wheel from a script of their own and keep their own rotation.":
   en: "How far the steering wheel in the cab turns, lock to lock. Automatic = as the bus's own model; set it to your wheel's rotation so both turn alike. Some mod buses animate their wheel from a script of their own and keep their own rotation."
 "How far the steering wheel in the cab turns, lock to lock; 0 = as the bus's own model (Automatic). Set it to your wheel's rotation so both turn alike.":
@@ -3159,6 +3195,12 @@ _version: 2
   en: "Shutter"
 "Motion blur (rolling shot)":
   en: "Motion blur (rolling shot)"
+"Driving motion blur":
+  en: "Driving motion blur"
+"Driving motion blur strength":
+  en: "Driving motion blur strength"
+"All graphics modes: the view streaks away from the centre as the player bus gains speed, with the HUD left sharp":
+  en: "All graphics modes: the view streaks away from the centre as the player bus gains speed, with the HUD left sharp"
 "Shutter speed":
   en: "Shutter speed"
 "The bus stands still: nothing to blur.":
@@ -3381,6 +3423,10 @@ _version: 2
   en: "Display cleared"
 "Destination set as typed":
   en: "Destination set as typed"
+"Destination found: {name}":
+  en: "Destination found: {name}"
+"{n} destinations begin with this: type on":
+  en: "{n} destinations begin with this: type on"
 "No vehicle to set a destination for":
   en: "No vehicle to set a destination for"
 "Move the vehicle here?":
@@ -3485,6 +3531,12 @@ _version: 2
   en: "This key is already used by: {actions}"
 "Both will react to it. Press another key, or use it anyway.":
   en: "Both will react to it. Press another key, or use it anyway."
+"Press it once more to use it anyway, or press another key.":
+  en: "Press it once more to use it anyway, or press another key."
+"Choose it once more to reset every key.":
+  en: "Choose it once more to reset every key."
+"Every key is back to its default.":
+  en: "Every key is back to its default."
 "Hold Shift, Ctrl or Alt for a combination, or press one alone to bind it. Escape cancels; Backspace or Delete clears the key.":
   en: "Hold Shift, Ctrl or Alt for a combination, or press one alone to bind it. Escape cancels; Backspace or Delete clears the key."
 "Add a key binding":
@@ -3711,6 +3763,10 @@ _version: 2
   en: "Softer"
 "Stronger":
   en: "Stronger"
+"Nightmap glow":
+  en: "Nightmap glow"
+"Enhanced graphics: how strongly nightmap-lit surfaces glow and blur in the main view; 0 keeps the original look, not LED glow or light maps":
+  en: "Enhanced graphics: how strongly nightmap-lit surfaces glow and blur in the main view; 0 keeps the original look, not LED glow or light maps"
 "Night brightness":
   en: "Night brightness"
 "Rain quality":
@@ -3773,6 +3829,16 @@ _version: 2
   en: "openOMSI plays the content of an OMSI 2 installation: the original game must be installed (Steam or another copy)."
 "OMSI 2 was not found. Choose its folder below.":
   en: "OMSI 2 was not found. Choose its folder below."
+"From a computer, with a USB cable":
+  en: "From a computer, with a USB cable"
+"Connect the phone to the computer with a USB cable and choose File transfer on the phone.":
+  en: "Connect the phone to the computer with a USB cable and choose File transfer on the phone."
+"On the computer, open the phone's internal storage.":
+  en: "On the computer, open the phone's internal storage."
+"Copy the OMSI 2 folder onto a USB drive or an SD card, then plug it into the phone.":
+  en: "Copy the OMSI 2 folder onto a USB drive or an SD card, then plug it into the phone."
+"With a file manager, copy it into openOMSI in the internal storage.":
+  en: "With a file manager, copy it into openOMSI in the internal storage."
 "The folder with Omsi.exe, maps and Vehicles. Left empty, the usual places are searched (Steam libraries, Wine bottles).":
   en: "The folder with Omsi.exe, maps and Vehicles. Left empty, the usual places are searched (Steam libraries, Wine bottles)."
 "Browse…":
@@ -4153,6 +4219,8 @@ _version: 2
   en: "ended"
 "{n} trips":
   en: "{n} trips"
+"Your duty: line {line}, tour {tour}":
+  en: "Your duty: line {line}, tour {tour}"
 "via {stop}":
   en: "via {stop}"
 "openOMSI {version} is available":
@@ -4629,6 +4697,8 @@ _version: 2
   en: "Notes: the end of a trip"
 "Notes: tickets and change":
   en: "Notes: tickets and change"
+"Notes: tickets and change on the right":
+  en: "Notes: tickets and change on the right"
 "The handbrake, the engine, a door: what keeps the bus standing":
   en: "The handbrake, the engine, a door: what keeps the bus standing"
 "What the bus's scripts write on the screen, the announcements among them":
@@ -4637,8 +4707,14 @@ _version: 2
   en: "The trip's end and the next one"
 "What a passenger asks for, what they paid and the change due":
   en: "What a passenger asks for, what they paid and the change due"
+"Keep the ticket and change note in a panel on the right, for head tracking (TrackIR)":
+  en: "Keep the ticket and change note in a panel on the right, for head tracking (TrackIR)"
 "Cars on the map too":
   en: "Cars on the map too"
+"Every timetable bus of the map":
+  en: "Every timetable bus of the map"
+"On the city map: the timetable's buses and trams all over the map, where the timetable has them. Off: only those on the road near you, as the small map shows them - much lighter on a large map with many timetable buses":
+  en: "On the city map: the timetable's buses and trams all over the map, where the timetable has them. Off: only those on the road near you, as the small map shows them - much lighter on a large map with many timetable buses"
 "Off: only the traffic's buses and trolleybuses are shown on the maps, not the cars":
   en: "Off: only the traffic's buses and trolleybuses are shown on the maps, not the cars"
 "Get up from the seat (on foot)":
@@ -5887,6 +5963,26 @@ _version: 2
   en: "Waiting for your next drive"
 "Optimise on my next drive":
   en: "Optimise on my next drive"
+"Dry weather":
+  en: "Dry weather"
+"Fog":
+  en: "Fog"
+"measured: {before} → {after} fps":
+  en: "measured: {before} → {after} fps"
+"{fps} fps ({situation})":
+  en: "{fps} fps ({situation})"
+"{n}x MSAA failed on this PC":
+  en: "{n}x MSAA failed on this PC"
+"the graphics card had errors on this PC":
+  en: "the graphics card had errors on this PC"
+"{fps} fps for {target} aimed at":
+  en: "{fps} fps for {target} aimed at"
+"room to spare: {fps} fps":
+  en: "room to spare: {fps} fps"
+"no more frames than the screen shows":
+  en: "no more frames than the screen shows"
+"The game ran slowly: {fps} fps ({situation}) for {target} aimed at. Optimise the graphics for your PC?":
+  en: "The game ran slowly: {fps} fps ({situation}) for {target} aimed at. Optimise the graphics for your PC?"
 "Last optimisation: {before} → {after} fps":
   en: "Last optimisation: {before} → {after} fps"
 "Nothing needed changing":
@@ -5903,8 +5999,8 @@ _version: 2
   en: "Confirm session"
 "Confirm the session first, then choose your bus on the Drive page. The game has not connected yet.":
   en: "Confirm the session first, then choose your bus on the Drive page. The game has not connected yet."
-"Paste the complete code from your friend. Leading and trailing spaces are removed.":
-  en: "Paste the complete code from your friend. Leading and trailing spaces are removed."
+"Paste the complete code from your friend.":
+  en: "Paste the complete code from your friend."
 "Checking the session...":
   en: "Checking the session..."
 "Could not read the session details":
@@ -6585,6 +6681,12 @@ _version: 2
   en: "MileZero integration"
 "The MileZero radio over the navigator: what plays, a play button (paused until you press it), song requests; the stream quality follows your connection":
   en: "The MileZero radio over the navigator: what plays, a play button (paused until you press it), song requests; the stream quality follows your connection"
+"MileZero volume":
+  en: "MileZero volume"
+"How loud the MileZero stream plays":
+  en: "How loud the MileZero stream plays"
+"Not your thing? Play your own stations":
+  en: "Not your thing? Play your own stations"
 "Loading":
   en: "Loading"
 "Request":
@@ -6595,8 +6697,12 @@ _version: 2
   en: "On air: {}"
 "{} · auto quality":
   en: "{} · auto quality"
-"Type a song and press Enter (Esc cancels)":
-  en: "Type a song and press Enter (Esc cancels)"
+"Type a song: Enter sends, Tab: name on or off":
+  en: "Type a song: Enter sends, Tab: name on or off"
+"as {}":
+  en: "as {}"
+"anonymous":
+  en: "anonymous"
 "Sending the request ...":
   en: "Sending the request ..."
 "Request sent":
@@ -6787,10 +6893,6 @@ _version: 2
   en: "AMD FSR 1 (experimental)"
 "Apple MetalFX (experimental)":
   en: "Apple MetalFX (experimental)"
-"mX Graphics (Experimental)":
-  en: "mX Graphics (Experimental)"
-"Draws the game with mX, openOMSI's own graphics library, instead of wgpu (takes effect when the game starts the next time). Ray tracing and frame generation stay off with it; where mX cannot start, the game draws as before.":
-  en: "Draws the game with mX, openOMSI's own graphics library, instead of wgpu (takes effect when the game starts the next time). Ray tracing and frame generation stay off with it; where mX cannot start, the game draws as before."
 "Standard (Catmull-Rom)":
   en: "Standard (Catmull-Rom)"
 "Standard Catmull-Rom or experimental FSR 1; changes show at once":
@@ -7193,8 +7295,8 @@ _version: 2
   en: "Mouse 5"
 "Public servers":
   en: "Public servers"
-"Servers whose owners chose to list them. Names, messages and pictures are checked here before they are shown.":
-  en: "Servers whose owners chose to list them. Names, messages and pictures are checked here before they are shown."
+"Servers whose owners chose to list them.":
+  en: "Servers whose owners chose to list them."
 "Show the public list":
   en: "Show the public list"
 "The public list could not be loaded: {err}":
@@ -7971,6 +8073,8 @@ _version: 2
   en: "the wire ended"
 "pulled down by the rope":
   en: "pulled down by the rope"
+"The poles are on the wire of the opposite direction: put them on the right one":
+  en: "The poles are on the wire of the opposite direction: put them on the right one"
 "Radio {} plays {}":
   en: "Radio {} plays {}"
 "Radio {} plays {} ({status})":
@@ -8311,8 +8415,8 @@ _version: 2
   en: "Max"
 "Enhanced: the sun's shadows, the ambient occlusion and the reflections traced with hardware ray queries, where the card has them; the heaviest option (takes effect when the game starts the next time)":
   en: "Enhanced: the sun's shadows, the ambient occlusion and the reflections traced with hardware ray queries, where the card has them; the heaviest option (takes effect when the game starts the next time)"
-"Enhanced: which lights cast shadows - the street lamps and the vehicles' headlamps, or every light: spots along their own axis and the lamps that shine every way in cube maps. Cached maps, a few passes a frame":
-  en: "Enhanced: which lights cast shadows - the street lamps and the vehicles' headlamps, or every light: spots along their own axis and the lamps that shine every way in cube maps. Cached maps, a few passes a frame"
+"With Enhanced graphics: which lights cast shadows, the street lamps and headlamps or every light. The more lights, the more work for the graphics card":
+  en: "With Enhanced graphics: which lights cast shadows, the street lamps and headlamps or every light. The more lights, the more work for the graphics card"
 "Enhanced: the clouds' shadow moving over the land and the sun's shafts through the gaps of a broken sky":
   en: "Enhanced: the clouds' shadow moving over the land and the sun's shafts through the gaps of a broken sky"
 "Enhanced: the glare round bright lights and the lamps' halo in the night air":
@@ -8363,6 +8467,10 @@ _version: 2
   en: "No groups"
 "Its own paint":
   en: "Its own paint"
+"The depot's file":
+  en: "The depot's file"
+"The depot file (.hof) the buses of this type show their destinations from":
+  en: "The depot file (.hof) the buses of this type show their destinations from"
 "Replace type":
   en: "Replace type"
 "Add bus":
@@ -8493,24 +8601,28 @@ _version: 2
   en: "Flashlight off"
 "Connection chance":
   en: "Connection chance"
-"Optional onward trips in single player only; disabled in multiplayer":
-  en: "Optional onward trips in single player only; disabled in multiplayer"
+"Some passengers change to another line instead of ending their trip. Single player only":
+  en: "Some passengers change to another line instead of ending their trip. Single player only"
 "Passenger connections between lines":
   en: "Passenger connections between lines"
-"Probability for eligible transfers; default 20%":
-  en: "Probability for eligible transfers; default 20%"
-"Optional visual hailing; only effective with supported natural animations":
-  en: "Optional visual hailing; only effective with supported natural animations"
+"How many of the passengers who could change to another line do so. Normally 20%":
+  en: "How many of the passengers who could change to another line do so. Normally 20%"
+"People at a stop raise a hand when their bus comes. Needs the natural passenger animations":
+  en: "People at a stop raise a hand when their bus comes. Needs the natural passenger animations"
 "Passengers signal approaching buses":
   en: "Passengers signal approaching buses"
+"Signal only at request stops":
+  en: "Signal only at request stops"
+"Nobody signals at a stop where the bus stops anyway: the first and last of its trip, and those the timetable has it always serve":
+  en: "Nobody signals at a stop where the bus stops anyway: the first and last of its trip, and those the timetable has it always serve"
 "Passengers add weight to the bus":
   en: "Passengers add weight to the bus"
-"Each rider's weight, from their .hum file, is added to the bus where they sit or stand: a full bus pulls away, brakes and climbs as the heavier vehicle it is; off, the bus weighs what its file says":
-  en: "Each rider's weight, from their .hum file, is added to the bus where they sit or stand: a full bus pulls away, brakes and climbs as the heavier vehicle it is; off, the bus weighs what its file says"
+"A full bus pulls away, brakes and climbs like the heavier vehicle it is. Off: it drives the same, full or empty":
+  en: "A full bus pulls away, brakes and climbs like the heavier vehicle it is. Off: it drives the same, full or empty"
 "Passenger weight":
   en: "Passenger weight"
-"For passengers whose file gives no weight; default 75 kg":
-  en: "For passengers whose file gives no weight; default 75 kg"
+"Used for passengers who come without a weight of their own. Normally 75 kg":
+  en: "Used for passengers who come without a weight of their own. Normally 75 kg"
 "Multiplayer...":
   en: "Multiplayer..."
 "Connection code or server address":
@@ -8569,8 +8681,8 @@ _version: 2
   en: "The room's map could not be loaded:"
 "This room does not allow your current vehicle. Joining may disconnect you.":
   en: "This room does not allow your current vehicle. Joining may disconnect you."
-"Optional visual acknowledgement when an approaching compatible bus is at passenger capacity":
-  en: "Optional visual acknowledgement when an approaching compatible bus is at passenger capacity"
+"People at a stop show that they saw it when their bus comes in full. Needs the natural passenger animations":
+  en: "People at a stop show that they saw it when their bus comes in full. Needs the natural passenger animations"
 "Short rides stand by a door":
   en: "Short rides stand by a door"
 "Passengers with no set stop who ride only a few kilometres take a free standing place near an exit rather than a seat":
@@ -8709,6 +8821,12 @@ _version: 2
   en: "Search players by name or vehicle"
 "Listen to other players":
   en: "Listen to other players"
+"Retry bus sync":
+  en: "Retry bus sync"
+"Bus sync: trying again":
+  en: "Bus sync: trying again"
+"Bus sync: every bus is here or on its way":
+  en: "Bus sync: every bus is here or on its way"
 "No matching players":
   en: "No matching players"
 "Yourself":
@@ -8888,6 +9006,10 @@ _version: 2
   en: "Yes"
 "Take control of this bus?":
   en: "Take control of this bus?"
+"Take this vehicle off the road?":
+  en: "Take this vehicle off the road?"
+"The vehicle was taken off the road":
+  en: "The vehicle was taken off the road"
 "The bus cannot be changed while a timetable is active":
   en: "The bus cannot be changed while a timetable is active"
 "The bus could not be taken over":
@@ -8972,6 +9094,8 @@ _version: 2
   en: "No accident to report"
 "Stop and switch on the hazard lights first":
   en: "Stop and switch on the hazard lights first"
+"The police are on their way":
+  en: "The police are on their way"
 "The police have taken up the accident":
   en: "The police have taken up the accident"
 "You left the scene of the accident without calling the police":
@@ -9111,12 +9235,45 @@ _version: 2
 "How loud the motor of the bus you drive is (trams and trolleybuses too)":
   en: "How loud the motor of the bus you drive is (trams and trolleybuses too)"
 
+"Cruise control: on / off":
+  en: "Cruise control: on / off"
+
 "Time format":
   en: "Time format"
 "24-hour":
   en: "24-hour"
 "12-hour (AM/PM)":
   en: "12-hour (AM/PM)"
+"Setvars":
+  en: "Setvars"
+"Change this bus's variables - its equipment and options - and save named presets":
+  en: "Change this bus's variables - its equipment and options - and save named presets"
+"Change a value and it is set on the bus at once. Values you choose stay over the repaint's own setvars.":
+  en: "Change a value and it is set on the bus at once. Values you choose stay over the repaint's own setvars."
+"Apply preset":
+  en: "Apply preset"
+"Delete preset":
+  en: "Delete preset"
+"Name for the current setvars":
+  en: "Name for the current setvars"
+"Save preset":
+  en: "Save preset"
+"Find a variable":
+  en: "Find a variable"
+"No setvars match the filter.":
+  en: "No setvars match the filter."
+"Esc or Close leaves the values on the bus.":
+  en: "Esc or Close leaves the values on the bus."
+"Setvars cannot be edited on a server":
+  en: "Setvars cannot be edited on a server"
+"No vehicle to edit the setvars of":
+  en: "No vehicle to edit the setvars of"
+"Enter a name for the preset":
+  en: "Enter a name for the preset"
+"No setvars to save":
+  en: "No setvars to save"
+"Choose a preset first":
+  en: "Choose a preset first"
 "Plugin full access":
   en: "Plugin full access"
 "Plugin {plugin} asks for full access to this computer and to the game.":
@@ -9161,6 +9318,10 @@ _version: 2
   en: "The server suggests these plugins of the openOMSI plugin catalog. They are optional: you can play without them. They come from the catalog, never from the server, and run in the sandbox."
 "Not in the catalog, so not offered: {list}":
   en: "Not in the catalog, so not offered: {list}"
+"Sun glow":
+  en: "Sun glow"
+"Vanilla and Vanilla+: the glow and the star round the sun while it is in sight, as in OMSI 2":
+  en: "Vanilla and Vanilla+: the glow and the star round the sun while it is in sight, as in OMSI 2"
 "OMSI 2 from Steam":
   en: "OMSI 2 from Steam"
 "Your own copy, from your Steam account":
@@ -9207,8 +9368,12 @@ _version: 2
   en: "The Steam sign-in has expired: sign in again."
 "A Steam download is running already.":
   en: "A Steam download is running already."
-"On this phone: open the code's link in the Steam app instead.":
-  en: "On this phone: open the code's link in the Steam app instead."
+"Sign in with the Steam app":
+  en: "Sign in with the Steam app"
+"The Steam app opens on this phone: approve the sign-in there, then come back.":
+  en: "The Steam app opens on this phone: approve the sign-in there, then come back."
+"Scan a QR code from another phone instead":
+  en: "Scan a QR code from another phone instead"
 "Open in the Steam app":
   en: "Open in the Steam app"
 "The openOMSI launcher ({launcher}) could not open its window ({why}).":
@@ -9229,6 +9394,494 @@ _version: 2
   en: "Realistic damage"
 "Dents round a blow, scratches where the vehicle slid along, windscreens that crack in a web and side windows that crumble and fall out, an engine that runs worse and smokes once hit; off, vehicles take no damage, as in OMSI 2":
   en: "Dents round a blow, scratches where the vehicle slid along, windscreens that crack in a web and side windows that crumble and fall out, an engine that runs worse and smokes once hit; off, vehicles take no damage, as in OMSI 2"
+"Lamps that fail":
+  en: "Lamps that fail"
+"A blow close to a headlamp, an indicator or a tail lamp makes it flicker or go out until the bus is repaired":
+  en: "A blow close to a headlamp, an indicator or a tail lamp makes it flicker or go out until the bus is repaired"
+"Steering damage":
+  en: "Steering damage"
+"A hard blow at the front makes the steering pull to one side, turn slower and less far, and jam when it is wrecked, until the bus is repaired":
+  en: "A hard blow at the front makes the steering pull to one side, turn slower and less far, and jam when it is wrecked, until the bus is repaired"
+"Engine damage":
+  en: "Engine damage"
+"A blow near the engine makes it smoke black, stumble and lose power, and give no drive once it is wrecked, until the bus is repaired":
+  en: "A blow near the engine makes it smoke black, stumble and lose power, and give no drive once it is wrecked, until the bus is repaired"
+"Share my bus with other players":
+  en: "Share my bus with other players"
+"Players on the server see your bus as it is: its files go to the server, which passes them on. A bus with protected (payware) models, or whose author put a noshare file in its folder, is never sent":
+  en: "Players on the server see your bus as it is: its files go to the server, which passes them on. A bus with protected (payware) models, or whose author put a noshare file in its folder, is never sent"
+"Your bus is not sent to the other players ({why}): they see a stand-in in its place":
+  en: "Your bus is not sent to the other players ({why}): they see a stand-in in its place"
+"WebSocket host 1":
+  en: "WebSocket host 1"
+"WebSocket host 2":
+  en: "WebSocket host 2"
+"WebSocket host 3":
+  en: "WebSocket host 3"
+"A host name or wss:// address a plugin may connect to (empty: not set). Merged with websocket-hosts.txt in the plugins folder.":
+  en: "A host name or wss:// address a plugin may connect to (empty: not set). Merged with websocket-hosts.txt in the plugins folder."
+"WebSocket host allow-list updated":
+  en: "WebSocket host allow-list updated"
+"Not set":
+  en: "Not set"
+"Keep vehicle controls while walking":
+  en: "Keep vehicle controls while walking"
+"Tyre dust":
+  en: "Tyre dust"
+"Cab camera left":
+  en: "Cab camera left"
+"Cab camera right":
+  en: "Cab camera right"
+"Fullscreen resolution":
+  en: "Fullscreen resolution"
+"Draws the 3D view at this size and scales it to the screen without changing the display resolution; applies at once":
+  en: "Draws the 3D view at this size and scales it to the screen without changing the display resolution; applies at once"
+"At once":
+  en: "At once"
+"AI horn patience":
+  en: "AI horn patience"
+"How long AI drivers wait before honking at a vehicle that just stands in front of them, and between later honks; 100% is the original timing":
+  en: "How long AI drivers wait before honking at a vehicle that just stands in front of them, and between later honks; 100% is the original timing"
+"AI driver recklessness":
+  en: "AI driver recklessness"
+"Off preserves ordinary AI driving; higher values make some drivers speed, run late lights, omit indicators, weave gently within their lane, or fail to yield to a bus leaving a stop. Takes effect the next time traffic is loaded":
+  en: "Off preserves ordinary AI driving; higher values make some drivers speed, run late lights, omit indicators, weave gently within their lane, or fail to yield to a bus leaving a stop. Takes effect the next time traffic is loaded"
+"No starred map":
+  en: "No starred map"
+"Star a map to find it here.":
+  en: "Star a map to find it here."
+"16:9 HUD safe area":
+  en: "16:9 HUD safe area"
+"Centre the interface in a 16:9 area in very wide windows; off: OMSI 2's edge-to-edge layout":
+  en: "Centre the interface in a 16:9 area in very wide windows; off: OMSI 2's edge-to-edge layout"
+"Centre the interface in a 16:9 area in very wide windows; off: OMSI 2's interface, anchored to the window edges":
+  en: "Centre the interface in a 16:9 area in very wide windows; off: OMSI 2's interface, anchored to the window edges"
+"3440 x 1440 (21:9)":
+  en: "3440 x 1440 (21:9)"
+"5120 x 1440 (32:9)":
+  en: "5120 x 1440 (32:9)"
+"Number plate...":
+  en: "Number plate..."
+"Blank plate":
+  en: "Blank plate"
+"Choose one of the map's number plates":
+  en: "Choose one of the map's number plates"
+"This map has no number plates":
+  en: "This map has no number plates"
+"Change switch":
+  en: "Change switch"
+"Screenshot (second key)":
+  en: "Screenshot (second key)"
+"Trolley poles":
+  en: "Trolley poles"
+"Cruise control":
+  en: "Cruise control"
+"Flashlight":
+  en: "Flashlight"
+"Mirror panels":
+  en: "Mirror panels"
+"Mirror panel editor":
+  en: "Mirror panel editor"
+"Toggle fullscreen":
+  en: "Toggle fullscreen"
+"Hide the tutorial":
+  en: "Hide the tutorial"
+"All saloon lights":
+  en: "All saloon lights"
+"Put the bus into service":
+  en: "Put the bus into service"
+"Pantograph":
+  en: "Pantograph"
+"Next radio station":
+  en: "Next radio station"
+"Cycle the navigator":
+  en: "Cycle the navigator"
+"Where am I?":
+  en: "Where am I?"
+"Save the personnel file":
+  en: "Save the personnel file"
+"Reset all app shortcuts":
+  en: "Reset all app shortcuts"
+"Put every app shortcut back on its original key (Left on a line resets just that one)":
+  en: "Put every app shortcut back on its original key (Left on a line resets just that one)"
+"Enter to change; Left resets; Delete clears; Esc cancels":
+  en: "Enter to change; Left resets; Delete clears; Esc cancels"
+"That shortcut no longer exists":
+  en: "That shortcut no longer exists"
+"That key cannot be bound to a shortcut":
+  en: "That key cannot be bound to a shortcut"
+"Press a key for this shortcut (Delete clears it, Esc cancels)":
+  en: "Press a key for this shortcut (Delete clears it, Esc cancels)"
+"App shortcuts back to their defaults":
+  en: "App shortcuts back to their defaults"
+"Door 7":
+  en: "Door 7"
+"Door 8":
+  en: "Door 8"
+"Door 9":
+  en: "Door 9"
+"Give change: 0.01":
+  en: "Give change: 0.01"
+"Give change: 0.02":
+  en: "Give change: 0.02"
+"Give change: 0.05":
+  en: "Give change: 0.05"
+"Give change: 0.10":
+  en: "Give change: 0.10"
+"Give change: 0.20":
+  en: "Give change: 0.20"
+"Give change: 0.50":
+  en: "Give change: 0.50"
+"Give change: 1.00":
+  en: "Give change: 1.00"
+"Give change: 2.00":
+  en: "Give change: 2.00"
+"Give change: 5.00":
+  en: "Give change: 5.00"
+"Give change: 10.00":
+  en: "Give change: 10.00"
+"Give change: 20.00":
+  en: "Give change: 20.00"
+"Give change: 50.00":
+  en: "Give change: 50.00"
+
+"Steam content downloads are temporarily disabled pending Valve authorization. Import an existing legitimate OMSI 2 installation instead.":
+  en: "Steam content downloads are temporarily disabled pending Valve authorization. Import an existing legitimate OMSI 2 installation instead."
+"Frosted windows":
+  en: "Frosted windows"
+"In freezing weather the bus's panes grow a white film where the rain drops would be; a warm cabin and the defroster clear it again":
+  en: "In freezing weather the bus's panes grow a white film where the rain drops would be; a warm cabin and the defroster clear it again"
+"Flash high beams":
+  en: "Flash high beams"
+"Every date (the map)":
+  en: "Every date (the map)"
+"Scenario {name}":
+  en: "Scenario {name}"
+"Changes to the cars and depots hold only while the scenario {name} runs; line rules hold on every date. The lists shown are those of {date}.":
+  en: "Changes to the cars and depots hold only while the scenario {name} runs; line rules hold on every date. The lists shown are those of {date}."
+"The scenario has the lists of the map again.":
+  en: "The scenario has the lists of the map again."
+"The scenario {name} does not run on this date":
+  en: "The scenario {name} does not run on this date"
+"{name}: {paths} of its earlier version could not be moved and stay in {folder} - switching the mod off stops until they are moved away":
+  en: "{name}: {paths} of its earlier version could not be moved and stay in {folder} - switching the mod off stops until they are moved away"
+"Second screen":
+  en: "Second screen"
+"A second monitor: the navigator's map and the timetable in a browser window, to move onto the other monitor (F11: full screen).":
+  en: "A second monitor: the navigator's map and the timetable in a browser window, to move onto the other monitor (F11: full screen)."
+"Open on another monitor":
+  en: "Open on another monitor"
+"Shadow distance":
+  en: "Shadow distance"
+"How far cars, trees and smaller things cast shadows: Normal 140 m, Far and Farthest up to 700 m (coarser there, and a little slower)":
+  en: "How far cars, trees and smaller things cast shadows: Normal 140 m, Far and Farthest up to 700 m (coarser there, and a little slower)"
+"Far":
+  en: "Far"
+"Farthest":
+  en: "Farthest"
+"Folders of this copy":
+  en: "Folders of this copy"
+"Settings folder":
+  en: "Settings folder"
+"Settings, logs and caches of this copy of openOMSI, so that several copies keep apart. Left empty, the usual one in your user folder.":
+  en: "Settings, logs and caches of this copy of openOMSI, so that several copies keep apart. Left empty, the usual one in your user folder."
+"Mods, saves and screenshots of this copy of openOMSI. Left empty, the one beside the program.":
+  en: "Mods, saves and screenshots of this copy of openOMSI. Left empty, the one beside the program."
+"Choose the settings folder":
+  en: "Choose the settings folder"
+"Choose the content folder":
+  en: "Choose the content folder"
+"Saved. openOMSI uses these folders from its next start.":
+  en: "Saved. openOMSI uses these folders from its next start."
+"{folder} cannot be written to":
+  en: "{folder} cannot be written to"
+
+"Random bus":
+  en: "Random bus"
+"A random bus of the ones shown, with one of its paints":
+  en: "A random bus of the ones shown, with one of its paints"
+"Announcements":
+  en: "Announcements"
+"How loud the stop announcements of the bus you drive are":
+  en: "How loud the stop announcements of the bus you drive are"
+"Automatic plate":
+  en: "Automatic plate"
+"Type a number plate":
+  en: "Type a number plate"
+"Own bus":
+  en: "Own bus"
+"How loud the bus you drive is: its engine, its drivetrain and its interior":
+  en: "How loud the bus you drive is: its engine, its drivetrain and its interior"
+"How loud the bus radio is, whatever the own bus slider says":
+  en: "How loud the bus radio is, whatever the own bus slider says"
+"Passengers set off once the bus stands still":
+  en: "Passengers set off once the bus stands still"
+"With Passengers wait for open doors: they walk up as soon as the bus has stopped, while you open the doors, instead of waiting until a door is open":
+  en: "With Passengers wait for open doors: they walk up as soon as the bus has stopped, while you open the doors, instead of waiting until a door is open"
+"Twinkling stars":
+  en: "Twinkling stars"
+"On clear dark nights the stars twinkle and now and then a shooting star crosses the sky (Enhanced graphics)":
+  en: "On clear dark nights the stars twinkle and now and then a shooting star crosses the sky (Enhanced graphics)"
+"The arrows' view stays":
+  en: "The arrows' view stays"
+"With a wheel and the arrows turning the head (Arrows switch the cameras off): the view stays where they leave it, as with the mouse, instead of coming back to the road":
+  en: "With a wheel and the arrows turning the head (Arrows switch the cameras off): the view stays where they leave it, as with the mouse, instead of coming back to the road"
+"Drag to turn the mobile camera":
+  en: "Drag to turn the mobile camera"
+"Mobile camera arrows":
+  en: "Mobile camera arrows"
+"Return camera when releasing an arrow":
+  en: "Return camera when releasing an arrow"
+"IBIS: line {line}, route {route}":
+  en: "IBIS: line {line}, route {route}"
+"Mirror panels with the indicators":
+  en: "Mirror panels with the indicators"
+"The mirror panels in the cab (Ctrl+M) appear only while an indicator flashes: the left one shows the left mirror, the right one the right mirror, the hazard lights all of them":
+  en: "The mirror panels in the cab (Ctrl+M) appear only while an indicator flashes: the left one shows the left mirror, the right one the right mirror, the hazard lights all of them"
+"No auto announce":
+  en: "No auto announce"
+"This bus's IBIS has no forward key, so the arrival announcements stay silent on it.":
+  en: "This bus's IBIS has no forward key, so the arrival announcements stay silent on it."
+
+"Sync sunrise and sunset with METAR":
+  en: "Sync sunrise and sunset with METAR"
+
+
+"Applying graphics settings":
+  en: "Applying graphics settings"
+
+
+"Building graphics pipelines":
+  en: "Building graphics pipelines"
+
+
+"Building lighting and scene resources":
+  en: "Building lighting and scene resources"
+
+
+"Building post-processing pipelines":
+  en: "Building post-processing pipelines"
+
+
+"Building presentation pipelines":
+  en: "Building presentation pipelines"
+
+
+"Building scene pipelines":
+  en: "Building scene pipelines"
+
+
+"Compiling shaders":
+  en: "Compiling shaders"
+
+
+"Detecting graphics adapters":
+  en: "Detecting graphics adapters"
+
+
+"Finishing the session":
+  en: "Finishing the session"
+
+
+"Initializing engine":
+  en: "Initializing engine"
+
+
+"Loading map":
+  en: "Loading map"
+
+
+"Loading map tiles":
+  en: "Loading map tiles"
+
+
+"Loading room":
+  en: "Loading room"
+
+
+"Loading the player's vehicle and audio":
+  en: "Loading the player's vehicle and audio"
+
+
+"Loading the saved vehicles":
+  en: "Loading the saved vehicles"
+
+
+"Loading traffic":
+  en: "Loading traffic"
+
+
+"Opening map":
+  en: "Opening map"
+
+
+"Preparing map scenery":
+  en: "Preparing map scenery"
+
+
+"Preparing passengers and navigation":
+  en: "Preparing passengers and navigation"
+
+
+"Preparing the session":
+  en: "Preparing the session"
+
+
+"Preparing the timetable":
+  en: "Preparing the timetable"
+
+
+"Restoring the game window":
+  en: "Restoring the game window"
+
+
+"Updating graphics pipelines":
+  en: "Updating graphics pipelines"
+
+
+"Validating graphics pipelines":
+  en: "Validating graphics pipelines"
+
+"Missing font replacement":
+  en: "Missing font replacement"
+
+
+"Lower texture quality to save video memory":
+  en: "Lower texture quality to save video memory"
+"On: when the graphics card runs short of memory, textures are made blurrier to make room. Turning it on can avoid running out of video memory on small graphics cards, at the cost of blurry textures. Off: textures near you always keep their full quality; only those far away are made smaller when the card is full.":
+  en: "On: when the graphics card runs short of memory, textures are made blurrier to make room. Turning it on can avoid running out of video memory on small graphics cards, at the cost of blurry textures. Off: textures near you always keep their full quality; only those far away are made smaller when the card is full."
+"Community photo by: \"{author}\"":
+  en: "Community photo by: \"{author}\""
+"Passenger compartment to 20 °C":
+  en: "Passenger compartment to 20 °C"
+"Wave to other drivers":
+  en: "Wave to other drivers"
+"Passenger compartment set to 20 °C":
+  en: "Passenger compartment set to 20 °C"
+"Previous stop":
+  en: "Previous stop"
+"IBIS: previous stop":
+  en: "IBIS: previous stop"
+"IBIS: next stop":
+  en: "IBIS: next stop"
+"This bus has no IBIS stop to change":
+  en: "This bus has no IBIS stop to change"
+"Lighten the picture when the card is slow":
+  en: "Lighten the picture when the card is slow"
+"On, a card that cannot keep up even at the smallest render scale gets ambient occlusion and frame generation turned off for the drive. Off, your graphics settings stay as set, however low the frame rate":
+  en: "On, a card that cannot keep up even at the smallest render scale gets ambient occlusion and frame generation turned off for the drive. Off, your graphics settings stay as set, however low the frame rate"
+"Rescan installed fonts":
+  en: "Rescan installed fonts"
+"Font replacement applied. Reload this vehicle if its display stays blank.":
+  en: "Font replacement applied. Reload this vehicle if its display stays blank."
+"Validators reject a valid ticket":
+  en: "Validators reject a valid ticket"
+"The chance that a passenger has to scan a valid ticket again; a second rejection is rarer, and then they show it to the driver":
+  en: "The chance that a passenger has to scan a valid ticket again; a second rejection is rarer, and then they show it to the driver"
+"Timetable buses ahead of time never wait on their way":
+  en: "Timetable buses ahead of time never wait on their way"
+"Bus drivers differ in how long they queue for a stop":
+  en: "Bus drivers differ in how long they queue for a stop"
+"Each driver waits as long as their patience in a queue for a busy stop, then opens the doors where the bus stands; a late bus waits less":
+  en: "Each driver waits as long as their patience in a queue for a busy stop, then opens the doors where the bus stands; a late bus waits less"
+"AI drives through cars parked in its lane":
+  en: "AI drives through cars parked in its lane"
+"As in OMSI 2: for maps with cars left standing in the middle of the road where there is no way round. Off, the AI stops behind such a car and goes round it":
+  en: "As in OMSI 2: for maps with cars left standing in the middle of the road where there is no way round. Off, the AI stops behind such a car and goes round it"
+"Delete this map?":
+  en: "Delete this map?"
+"{name} is deleted from the content folder.":
+  en: "{name} is deleted from the content folder."
+"It came with the mod {mod}, and everything that mod installed goes with it: {n} folders and files.":
+  en: "It came with the mod {mod}, and everything that mod installed goes with it: {n} folders and files."
+"This map is not in the content folder (it comes from the original OMSI 2 folder), so it is not deleted here.":
+  en: "This map is not in the content folder (it comes from the original OMSI 2 folder), so it is not deleted here."
+"Delete the map":
+  en: "Delete the map"
+"It is read from the archive {file}, and the whole archive is deleted: every other map and vehicle in it goes too.":
+  en: "It is read from the archive {file}, and the whole archive is deleted: every other map and vehicle in it goes too."
+"Cars double-parked with their hazards on":
+  en: "Cars double-parked with their hazards on"
+"Now and then a car stops in the kerb lane for a while; honk behind it and it moves on, or up a little":
+  en: "Now and then a car stops in the kerb lane for a while; honk behind it and it moves on, or up a little"
+"Driver's body in the cab view":
+  en: "Driver's body in the cab view"
+"Shows the driver's body below you in the driver's view, only the head hidden; the interior mirror then shows him without his head":
+  en: "Shows the driver's body below you in the driver's view, only the head hidden; the interior mirror then shows him without his head"
+"Ticket inspectors boarded.":
+  en: "Ticket inspectors boarded."
+"Ticket inspectors boarded. A passenger was asked to leave.":
+  en: "Ticket inspectors boarded. A passenger was asked to leave."
+"Clock -1 second":
+  en: "Clock -1 second"
+"Clock +1 second":
+  en: "Clock +1 second"
+"-1 s":
+  en: "-1 s"
+"+1 s":
+  en: "+1 s"
+"Minimum frame rate":
+  en: "Minimum frame rate"
+"Below it, the game lowers the costly graphics for the drive, then raises them again when there is room. Your saved settings stay as they are":
+  en: "Below it, the game lowers the costly graphics for the drive, then raises them again when there is room. Your saved settings stay as they are"
+"50 fps":
+  en: "50 fps"
+"Calmer screen wheel at speed":
+  en: "Calmer screen wheel at speed"
+"The screen wheel and tilt steering turn the bus less the faster it goes":
+  en: "The screen wheel and tilt steering turn the bus less the faster it goes"
+"Drag the OMSI 2 folder into {path}.":
+  en: "Drag the OMSI 2 folder into {path}."
+"A file manager on the phone cannot write into {path}: copy it from a computer over the USB cable instead.":
+  en: "A file manager on the phone cannot write into {path}: copy it from a computer over the USB cable instead."
+"Cabin temperature":
+  en: "Cabin temperature"
+"Coolant temperature":
+  en: "Coolant temperature"
+"Air pressure":
+  en: "Air pressure"
+"The air inside the bus; heating and the weather change it again from there":
+  en: "The air inside the bus; heating and the weather change it again from there"
+"The engine's coolant; a running engine warms it, a stopped one cools down":
+  en: "The engine's coolant; a running engine warms it, a stopped one cools down"
+"The air system's reservoirs; the compressor fills them, the brakes and doors use the air":
+  en: "The air system's reservoirs; the compressor fills them, the brakes and doors use the air"
+"Start with the engine warm":
+  en: "Start with the engine warm"
+"Start with the air tanks filled":
+  en: "Start with the air tanks filled"
+"Look ahead":
+  en: "Look ahead"
+"Look left":
+  en: "Look left"
+"Look right":
+  en: "Look right"
+"Hide the controls":
+  en: "Hide the controls"
+"Older screen wheel":
+  en: "Older screen wheel"
+"Older screen pedals":
+  en: "Older screen pedals"
+"Arrange the controls":
+  en: "Arrange the controls"
+"Add a button":
+  en: "Add a button"
+"Reset all":
+  en: "Reset all"
+"Tap again to reset all":
+  en: "Tap again to reset all"
+"Older look":
+  en: "Older look"
+"Cab panel":
+  en: "Cab panel"
+"Drag a control to move it, tap it to change it":
+  en: "Drag a control to move it, tap it to change it"
+"The wheel drawn as before, with the horn as a button beside it":
+  en: "The wheel drawn as before, with the horn as a button beside it"
+"The pedals drawn as before":
+  en: "The pedals drawn as before"
+"Move the screen controls, change their size, take them off or add the cab panel's buttons":
+  en: "Move the screen controls, change their size, take them off or add the cab panel's buttons"
 "Potholes":
   en: "Potholes"
 "Small dips in the road surface that the wheels drop into; 0% none, 1% a few, 100% many. The road itself stays level between them":

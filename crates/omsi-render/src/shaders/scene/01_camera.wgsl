@@ -45,8 +45,13 @@ struct Camera {
     cabin_lamps: array<vec4<f32>, 4>,
     // x: the textures' mip bias (FSR 1: negative, see `CameraUniform::lod`)
     lod: vec4<f32>,           // x mip bias, y ground-prepass flag, z road sunlight glare, w air temperature (degC)
+    // x frost on the player's bus's panes, y how far its defroster has cleared the windscreen
+    glass: vec4<f32>,
     // the classic picture's headlight (`CameraUniform::spot`, see `classic_spot`)
     spot: array<vec4<f32>, 4>,
+    // x: the `ground_bump` graphics option - fine relief from the surface texture where no
+    // normal map is supplied (Enhanced only)
+    ground: vec4<f32>,
 };
 
 // 1 when the point lies inside the player's vehicle (its [boundingbox], shrunk a little so
@@ -122,23 +127,17 @@ fn fog_distance(world: vec3<f32>) -> f32 {
     let d = p1 - to_local;
     let h = camera.inside_b.yzw;
     // slab test of the segment against the box (x, y the plan, z height)
-    var t0 = 0.0;
-    var t1 = 1.0;
-    for (var k = 0; k < 3; k = k + 1) {
-        let o = to_local[k];
-        let dk = d[k];
-        let hk = h[k];
-        if (abs(dk) < 1e-6) {
-            if (abs(o) > hk) {
-                return full;
-            }
-        } else {
-            let a = (-hk - o) / dk;
-            let b = (hk - o) / dk;
-            t0 = max(t0, min(a, b));
-            t1 = min(t1, max(a, b));
-        }
+    let still = abs(d) < vec3<f32>(1e-6);
+    if (any(still & (abs(to_local) > h))) {
+        return full;
     }
+    let along = select(d, vec3<f32>(1.0), still);
+    let a = (-h - to_local) / along;
+    let b = (h - to_local) / along;
+    let enter = select(min(a, b), vec3<f32>(0.0), still);
+    let leave = select(max(a, b), vec3<f32>(1.0), still);
+    let t0 = max(max(enter.x, enter.y), max(enter.z, 0.0));
+    let t1 = min(min(leave.x, leave.y), min(leave.z, 1.0));
     if (t1 <= t0) {
         return full;
     }
@@ -157,30 +156,26 @@ fn own_vehicle_blocks(p: vec3<f32>, l: vec3<f32>) -> bool {
     if (camera.inside_c.w < 1.5) {
         return false;
     }
+    return own_vehicle_blocks_local(fn_box_local(p), l);
+}
+
+// Light loops share the receiver's transform instead of rotating it for every lamp.
+fn own_vehicle_blocks_local(p_local: vec3<f32>, l: vec3<f32>) -> bool {
+    if (camera.inside_c.w < 1.5) {
+        return false;
+    }
     let a = fn_box_local(l);
-    let d = fn_box_local(p) - a;
     let h = camera.inside_b.yzw - vec3<f32>(0.15);
     if (all(abs(a) < h)) {
         return false;
     }
-    var t0 = 0.0;
-    var t1 = 1.0;
-    for (var k = 0; k < 3; k = k + 1) {
-        let o = a[k];
-        let dk = d[k];
-        let hk = h[k];
-        if (abs(dk) < 1e-6) {
-            if (abs(o) >= hk) {
-                return false;
-            }
-        } else {
-            let lo = (-hk - o) / dk;
-            let hi = (hk - o) / dk;
-            t0 = max(t0, min(lo, hi));
-            t1 = min(t1, max(lo, hi));
-        }
-    }
-    return t1 > t0;
+    let d = p_local - a;
+    let inv = 1.0 / select(d, vec3<f32>(1e-6), abs(d) < vec3<f32>(1e-6));
+    let lo = (-h - a) * inv;
+    let hi = (h - a) * inv;
+    let near = min(lo, hi);
+    let far = max(lo, hi);
+    return min(1.0, min(far.x, min(far.y, far.z))) > max(0.0, max(near.x, max(near.y, near.z)));
 }
 
 // 1 where the weather reaches the point. The cab test above reaches 0.6 m below the

@@ -67,6 +67,7 @@ Files in, plain data out.
 | `omsi-navigator` | The route map and the full-screen city map, drawn with `omsi-ui` into a renderer texture |
 | `omsi-plugin-ui` | The Lua plugins' panels and notifications |
 | `omsi-multiplayer-ui` | The multiplayer player, world and device-ban panels |
+| `omsi-bench` | Measuring a run: frame-time summaries (OMSI_PROFILE) and the benchmark recording (`bench_log`) |
 | `omsi-mt` | Offline machine translation of untranslated interface text (NLLB-200 through CTranslate2) |
 
 ### Devices and services
@@ -105,15 +106,10 @@ The launcher window itself is `launcher/` (Tauri, a workspace of its own). The S
 | `tools/omsi-check` | Loads every content file of an install and reports failures |
 | `crates/omsi-plugin/demo` | A plugin with OMSI's plugin interface, for `omsi-plugin`'s tests |
 
-### The `-mx` crates
+### Renderer
 
-Every crate that draws has a second copy on mX, openOMSI's own graphics library: `omsi-app-mx`,
-`omsi-render-mx`, `omsi-scene-mx`, `omsi-ui-mx`, `omsi-navigator-mx`, `omsi-mapdraw-mx`,
-`omsi-photo-mx`, `omsi-plugin-ui-mx`, `omsi-multiplayer-ui-mx`, `omsi-settings-ui-mx`,
-`omsi-mt-mx` and `omsi-xr-mx`. The **mX Graphics** setting (`mx_graphics`, or `OMSI_MX` for one
-run) picks one stack at start: `omsi_app::run` hands over to `openomsi_game_mx::run`, and the
-other stack is never started. A change to a drawing crate must go into both copies. Status and
-plan: [Porting the renderer to mX](MX_PORT.md).
+wgpu is the only integrated renderer. Keep shared simulation and launcher components
+independent of the graphics backend.
 
 ## Mapping to the original
 
@@ -177,7 +173,7 @@ two paths knowingly differ. `OMSI_FRAME_ORDER=1` logs them.
 
 ### The simulation thread
 
-With the `sim_thread` setting on (off by default, read once at start; `OMSI_SIM_THREAD=0`/`1`
+With the `sim_thread` setting on (the default on a computer, read once at start; `OMSI_SIM_THREAD=0`/`1`
 overrides it), part of the simulation runs on a thread of its own while the main thread draws and
 presents:
 

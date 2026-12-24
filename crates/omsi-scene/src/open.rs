@@ -195,8 +195,10 @@ impl World {
             parklist: Mutex::new(HashMap::new()),
             settings: Default::default(),
             mirror_textures: Mutex::new(Vec::new()),
+            mirror_refresh: Mutex::default(),
             mirror_aspect: Mutex::new(Vec::new()),
             mirror_glass: Mutex::new(Vec::new()),
+            mirror_tier_below: Mutex::new(Vec::new()),
             ticket_pack,
             object_types: Mutex::new(HashMap::new()),
             spline_types: Mutex::new(HashMap::new()),
@@ -237,8 +239,6 @@ impl World {
             waiting_cabins: Mutex::new(HashMap::new()),
             tiles_generation: std::sync::atomic::AtomicU64::new(0),
             light_maps: Mutex::new(HashMap::new()),
-            light_maps_generation: std::sync::atomic::AtomicU64::new(0),
-            light_map_atlas: Mutex::new(None),
             parked_live: std::sync::atomic::AtomicUsize::new(0),
             parked_held: Mutex::new(Default::default()),
             parked_max: super::host::open_settings().max_parked,
@@ -251,12 +251,14 @@ impl World {
                 .collect(),
             signal_routes,
             particle_objects: Mutex::new(HashMap::new()),
+            particle_eye: Mutex::new(None),
             fonts: {
                 // (the fonts' sheets and the vehicles' bitmaps are read through it; a world
                 // opened by a test or a tool has not been through `run`)
                 super::host::install_sim_decoder();
                 Arc::new(Mutex::new(omsi_sim::texttex::FontLibrary::new(root)))
             },
+            fonts_warmed: std::sync::Once::new(),
             night_slots: Mutex::new(Vec::new()),
             night_modes: Mutex::new(Vec::new()),
             static_coronas: Mutex::new(Vec::new()),
@@ -267,6 +269,7 @@ impl World {
             spline_ends: Mutex::new(Default::default()),
             index: Mutex::new(None),
             tile_state: Mutex::new(HashMap::new()),
+            incoming_tile: Mutex::new(None),
             seeded: Mutex::new(Default::default()),
             gpu: Mutex::new(GpuCache::default()),
             missing: Mutex::new(Default::default()),
@@ -275,6 +278,7 @@ impl World {
             sound_cfgs: Mutex::new(HashMap::new()),
             timetable_boards: Mutex::new(StopBoards::default()),
             calendar: std::sync::OnceLock::new(),
+            extended_density: std::sync::OnceLock::new(),
             registrations: std::sync::OnceLock::new(),
             start_clock: Mutex::new(omsi_sim::SimClock::default()),
         })
@@ -609,6 +613,7 @@ impl World {
                 camera: Default::default(),
                 collision_shape: Default::default(),
                 embedded_lights: Default::default(),
+                crossing_meshes: Default::default(),
             }))
         })();
         // the other season's look: its own copy of the type (its own textures on the GPU),
@@ -659,7 +664,7 @@ impl World {
                 let surface = def
                     .textures
                     .iter()
-                    .map(|t| surface_id(&t.file, &dirs))
+                    .map(|t| surface_byte(&t.file, &dirs))
                     .collect();
                 Arc::new(SplineType {
                     dir,

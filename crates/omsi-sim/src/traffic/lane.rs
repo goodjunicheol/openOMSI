@@ -45,6 +45,8 @@ pub struct Lane {
     /// Heading (degrees, clockwise from north) at each point: the tangent of the spline or
     /// arc the lane was sampled from, not the direction of the chord to the next point.
     pub headings: Vec<f32>,
+    /// The headings as unit vectors, kept for [`Lane::at`].
+    pub(super) dirs: Vec<DVec2>,
     /// Signed curvature at each point (1/m, positive = turning right).
     pub curvature: Vec<f32>,
     /// Cumulative distance at each point.
@@ -105,6 +107,9 @@ pub struct Lane {
     /// "already past the crossing" test for such a pair, 0x718013). Spandau sets it on T
     /// junctions whose paths run side by side rather than cleanly across each other.
     pub crossing_problem: bool,
+    /// A stop sign stands at its start (#1941, `mark_stop_signs`): a driver comes to a halt
+    /// at the line before going on, whether anybody comes or not.
+    pub stop_sign: bool,
     /// Part of a roundabout's ring (see `rings::find_rings`).
     pub ring: bool,
     /// What a rail lane's track is: tram or railway, third rail, tunnel (see `rail::track`).
@@ -112,6 +117,9 @@ pub struct Lane {
     /// The path's `[third_rail]`s, as the file lists them, their `x` to the right of the way
     /// this lane runs (see `omsi_sim::vehicle::BogieGround`).
     pub third_rails: Vec<[f32; 6]>,
+    /// A rail lane's bank at each point (degrees, positive: the right side of the way this
+    /// lane runs is lower), from its spline's cant; empty where the track lies level.
+    pub bank: Vec<f32>,
 }
 
 /// Priority of a path without a `[rule] priority`.
@@ -179,6 +187,17 @@ impl Lane {
             }
         }
         best
+    }
+
+    /// Can any point of the lane lie within `reach` of `p`? The way out to such a point from
+    /// `p` and on to both ends is no longer than the lane and twice `reach`.
+    pub(super) fn may_reach(&self, p: DVec3, reach: f64) -> bool {
+        let (Some(a), Some(b)) = (self.points.first(), self.points.last()) else {
+            return false;
+        };
+        // (in plan: a junction's deformed paths have their heights changed after `refresh`)
+        let ends = (*a - p).truncate().length() + (*b - p).truncate().length();
+        ends <= self.length() as f64 * 1.001 + 2.0 * reach + 0.5
     }
 
     pub fn length(&self) -> f32 {
@@ -252,8 +271,7 @@ impl Lane {
         if len < 1e-6 {
             return lin;
         }
-        let d0 = heading_dir(self.headings[i] as f64);
-        let d1 = heading_dir(self.headings[i + 1] as f64);
+        let (d0, d1) = (self.dirs[i], self.dirs[i + 1]);
         // tangents far off the chord (a kink in hand-made samples) would make the curve loop
         let c = chord / len;
         if d0.dot(c) < 0.8 || d1.dot(c) < 0.8 {
@@ -295,6 +313,15 @@ impl Lane {
             let (h0, h1) = (self.headings[i], self.headings[i + 1]);
             h0 + wrap_deg(h1 - h0) * t
         }
+    }
+
+    /// The track's bank at `s` (degrees, positive: right side lower, see [`Lane::bank`]).
+    pub fn bank_at(&self, s: f32) -> f32 {
+        if self.points.len() < 2 || self.bank.len() != self.points.len() {
+            return 0.0;
+        }
+        let (i, t) = self.locate(s);
+        self.bank[i] + (self.bank[i + 1] - self.bank[i]) * t
     }
 
     /// Curvature at `s` (1/m, positive = right).
@@ -414,6 +441,7 @@ impl LaneBuilder {
         width: f32,
     ) -> Lane {
         let dist = cumulative(&points);
+        let dirs = headings.iter().map(|&h| heading_dir(h as f64)).collect();
         let speed_limit_kmh = if kind == LaneKind::Air {
             AIR_NO_LIMIT_KMH
         } else {
@@ -426,6 +454,7 @@ impl LaneBuilder {
             width,
             points,
             headings,
+            dirs,
             curvature,
             dist,
             speed_limit_kmh,
@@ -447,9 +476,11 @@ impl LaneBuilder {
             priority: DEFAULT_PRIORITY,
             blocks: Vec::new(),
             crossing_problem: false,
+            stop_sign: false,
             ring: false,
             track: None,
             third_rails: Vec::new(),
+            bank: Vec::new(),
         }
     }
 
@@ -501,7 +532,12 @@ fn cumulative(points: &[DVec3]) -> Vec<f32> {
 
 /// An angle difference in degrees brought into -180..180.
 pub fn wrap_deg(d: f32) -> f32 {
-    (d + 180.0).rem_euclid(360.0) - 180.0
+    let turned = d + 180.0;
+    // (nearly every angle is in range already, and the remainder is a slow division)
+    if (0.0..360.0).contains(&turned) {
+        return turned - 180.0;
+    }
+    turned.rem_euclid(360.0) - 180.0
 }
 
 /// Unit vector (east, north) of a heading in degrees.
@@ -528,4 +564,18 @@ pub fn arc_point(start: DVec3, heading_deg: f64, s: f64, radius: f64) -> (DVec2,
         centre + DVec2::new(p.x * ca - p.y * sa, p.x * sa + p.y * ca),
         heading_deg + turn * (s / r).to_degrees(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_angle_in_range_comes_out_as_the_remainder_does() {
+        for k in -40_000..40_000 {
+            let d = k as f32 * 0.0271;
+            let want = (d + 180.0).rem_euclid(360.0) - 180.0;
+            assert_eq!(wrap_deg(d).to_bits(), want.to_bits(), "{d}");
+        }
+    }
 }

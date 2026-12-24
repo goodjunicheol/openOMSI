@@ -13,11 +13,12 @@ half = "2"
 glam.workspace = true
 log.workspace = true
 ab_glyph.workspace = true
-resvg = { version = "0.49", default-features = false }
+resvg = { version = "0.50", default-features = false }
 hashbrown.workspace = true
 pollster.workspace = true
 # (the widget kit's key codes and cursor shapes)
 winit.workspace = true
+image.workspace = true
 
 [features]
 # what an app's tests see of the widget kit: every clickable thing's place (`kit::Ui::drawn`)
@@ -25,4 +26,3 @@ test-support = []
 
 [dev-dependencies]
 naga = { workspace = true, features = ["wgsl-in"] }
-image.workspace = true

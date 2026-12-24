@@ -160,7 +160,7 @@ pub(super) fn after_humans(cx: AfterHumansCx, dt: f32) {
 crate::app::stage_ctx!(
     /// The people's part of the game.
     HumansCx {
-        reads: [view, clock, net, duty, world],
+        reads: [view, clock, net, duty, world, weather],
         writes: [people, traffic, player, gfx, ui]
     }
 );
@@ -197,6 +197,7 @@ pub(super) fn humans(cx: HumansCx, dt: f32) {
             (None, Some(b)) => b,
             (None, None) => DVec3::ZERO,
         };
+        steps::set_human_clothing_conditions(h, w, &cx.clock.clock, cx.weather.weather.as_ref());
         // (the trips due at the stops soon: once a game minute, #1415; where their buses are,
         // which takes them off the stops they have passed, every frame, #3506)
         if let (Some(s), Some(t)) = (cx.traffic.schedule.as_ref(), cx.traffic.traffic.as_ref()) {
@@ -227,6 +228,7 @@ pub(super) fn humans(cx: HumansCx, dt: f32) {
         }
         // (whom the player's bus takes on: by the duty, or in free drive by its terminus)
         h.set_duty(cx.duty.duty.as_ref());
+        h.note_duty_stops(cx.traffic.schedule.as_ref().map(|s| &s.sim));
         // (the riders leave a bus the driver has walked away from)
         h.driver_away = cx.people.on_foot.as_ref().is_some_and(|f| {
             let own = Some(crate::humans::BusId::Player);
@@ -236,7 +238,7 @@ pub(super) fn humans(cx: HumansCx, dt: f32) {
         steps::humans_by_hour(
             h,
             w,
-            cx.clock.clock.time,
+            &*cx.clock.clock,
             cx.common.settings.pax_density,
             cx.duty.duty.as_ref(),
         );
@@ -339,7 +341,7 @@ pub(super) fn humans(cx: HumansCx, dt: f32) {
             );
         }
         if let Some(m) = h.take_message() {
-            *cx.ui.service_msg = Some((m, 6.0));
+            *cx.ui.service_msg = Some((omsi_ui::tr(&m).into_owned(), 6.0));
         }
         if let Some(t) = h.take_dialog().and_then(|n| passenger_dialog(&n)) {
             *cx.ui.service_msg = Some((t, 5.0));
@@ -362,6 +364,11 @@ pub(super) fn humans(cx: HumansCx, dt: f32) {
             p.vehicle.host.humans_on_path_link = h.path_link_counts();
             p.vehicle.host.humans_on_seat = h.seat_counts();
             let mut coins: Vec<usize> = std::mem::take(&mut p.vehicle.host.change_coins);
+            // (#3719) the change shortcuts: the piece of that value, if the map has one
+            let values = std::mem::take(&mut p.change_values);
+            if let Some(m) = h.money.as_ref() {
+                coins.extend(values.into_iter().filter_map(|v| m.piece_of(v)));
+            }
             if std::mem::take(&mut p.give_change) {
                 let owed = h.change_due.unwrap_or(0.0);
                 if let Some(m) = h.money.as_mut() {

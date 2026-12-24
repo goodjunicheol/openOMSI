@@ -226,6 +226,40 @@ impl Program {
         }
     }
 
+    /// Whether a block the engine runs (`{init}`, `{frame}`, `{frame_ai}`, a trigger), or a
+    /// macro one of them calls, stores into `var`. A macro nobody calls never runs: the
+    /// London Citybus EvoCiti carries two copies of `heizung.osc` whose `heizung_frame` no
+    /// script calls, and taken for scripts keeping the cabin air its cabin stood at 0 °C
+    /// for good (#4398).
+    pub fn runs_store(&self, var: VarId) -> bool {
+        let mut seen = vec![false; self.blocks.len()];
+        let mut todo: Vec<BlockId> = self
+            .init
+            .iter()
+            .chain(&self.frame)
+            .chain(&self.frame_ai)
+            .copied()
+            .collect();
+        todo.extend(self.triggers.values().copied());
+        while let Some(b) = todo.pop() {
+            let Some(block) = self
+                .blocks
+                .get(b as usize)
+                .filter(|_| !std::mem::replace(&mut seen[b as usize], true))
+            else {
+                continue;
+            };
+            for op in &block.ops {
+                match op {
+                    Op::Store(v) if *v == var => return true,
+                    Op::Macro(m) | Op::FallThrough(m) => todo.push(*m),
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
+
     /// Whether any block of the program reads variable `var` (`(L.L.name)`).
     pub fn reads(&self, var: VarId) -> bool {
         match self.var_use() {
@@ -536,28 +570,16 @@ pub fn compile(input: &CompileInput) -> Program {
         *op = Op::Jump(u32::MAX);
     }
     p.consts = consts;
-    // Resolve macro calls. Omsi.exe sub_5d1db8 reads all script files as one stream of words
-    // and builds it from the last word to the first, registering each `{macro:}` header as it
-    // passes it: a `(M.L.name)` can only find a macro whose header comes after the call (the
-    // last definition of the name, if that is below the call). One defined above its call - or
-    // a macro calling itself - is `SC_ErrorInCommand_macroinvalid` there and does nothing.
-    // Blocks are numbered in the order of their headers, so "after the call" is a higher id.
-    //
-    // (edited build: a macro defined above its call is found as well, as openOMSI did up to
-    // 0.3.59. Many buses call macros their main script defines before the call - the
-    // retarder lever of the Hyundai Citybus Series among them - and went dead with the
-    // exe's rule. A macro calling itself is still refused; a chain that runs too long is cut
-    // at the run's budget as ever.)
+    // Resolve macro calls independently of definition order for mod compatibility.
     for (block, op, name) in pending {
         match p.macros.get(&name).copied() {
-            Some(id) if id as usize != block => p.blocks[block].ops[op] = Op::Macro(id),
-            found => {
+            Some(id) => p.blocks[block].ops[op] = Op::Macro(id),
+            None => {
                 let (file, line) = (p.blocks[block].file.clone(), p.blocks[block].line);
-                let why = found.map_or("not found", |_| "calls itself");
                 p.errors.push(ScriptError {
                     file,
                     line,
-                    message: format!("SC_ErrorInCommand_macroinvalid: macro \"{name}\" {why}"),
+                    message: format!("SC_ErrorInCommand_macroinvalid: macro \"{name}\" not found"),
                 });
                 // A missing macro leaves the stack untouched in the original; emulate by
                 // replacing with a no-op pair.
@@ -641,10 +663,12 @@ impl<'a> Compiler<'a> {
             for t in toks {
                 match t {
                     Tok::Brace(b) => {
-                        // (case-sensitive: Omsi.exe sub_5d1db8 compares each word with
-                        // `{end}`, `{frame}` … and the first letters with `{macro:` and
-                        // `{trigger:` exactly, so a mod's `{End}` does not end its block)
-                        let bl = b.as_str();
+                        // (case-insensitive, as up to 0.3.58: Omsi.exe sub_5d1db8 may
+                        // compare these words exactly, but add-ons written against openOMSI
+                        // with `{End}`, `{Macro:...}` or `{EndIf}` lost their block ends and
+                        // macros when 0.3.59 made them case-sensitive)
+                        let lower = b.to_ascii_lowercase();
+                        let bl = lower.as_str();
                         match bl {
                             "init" | "frame" | "frame_ai" | _
                                 if bl == "init"
@@ -1040,6 +1064,13 @@ impl<'a> Compiler<'a> {
             },
             (b'L', b'$') => match self.p.str_var(&lname) {
                 Some(id) => Some(Op::LoadStr(id)),
+                None if self.declare_unknown => {
+                    log::debug!(
+                        "{}:{line}: string variable \"{name}\" declared as the script uses it",
+                        file.display()
+                    );
+                    Some(Op::LoadStr(self.p.declare_str_var(name)))
+                }
                 None => {
                     self.err(
                         file,
@@ -1054,6 +1085,13 @@ impl<'a> Compiler<'a> {
             },
             (b'S', b'$') => match self.p.str_var(&lname) {
                 Some(id) => Some(Op::StoreStr(id)),
+                None if self.declare_unknown => {
+                    log::debug!(
+                        "{}:{line}: string variable \"{name}\" declared as the script uses it",
+                        file.display()
+                    );
+                    Some(Op::StoreStr(self.p.declare_str_var(name)))
+                }
                 None => {
                     self.err(
                         file,

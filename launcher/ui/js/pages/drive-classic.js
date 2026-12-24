@@ -14,6 +14,10 @@ import { NameDialog } from './depot.js';
 
 const STEPS = [['bus', 'Bus'], ['day', 'Day & weather'], ['duty', 'Map & duty']];
 
+/** The game left `laststn.osn` on this map: a duty is still in progress and starting a new one
+ * would lose it unless the player saved. Offer Continue first in that case (#3180). */
+export const continueIsPrimary = (situations) => (situations || []).some((x) => x.name === 'Last situation');
+
 export function ClassicDrive() {
   const s = useStore();
   const c = s.choice;
@@ -58,7 +62,9 @@ export function BusStage() {
   </div>`;
 }
 
-export function StartBar({ step, go }) {
+/** The start bar of Drive: the duty in short, Continue and Start. `actionsOnly` leaves out the
+ * summary (the Home page shows its own over the photo). */
+export function StartBar({ step, go, actionsOnly }) {
   const s = useStore();
   const c = s.choice;
   const m = curMap();
@@ -77,6 +83,7 @@ export function StartBar({ step, go }) {
   }, [armed]);
   const trip = tour && !c.free ? (pickedTrip() != null ? tour.trips.find((x) => x.index === pickedTrip()) : tour.trips[tripAt(tour, c.time * 60)]) : null;
   const joined = c.lan_mode === 'join';
+  const resumeFirst = !joined && continueIsPrimary(s.situations);
   const refusal = transportRefusal(m, v);
   const ready = m && v && (c.free || (line && tour)) && !noServerBus() && !refusal;
   const running = s.poll.instances?.length || 0;
@@ -117,6 +124,15 @@ export function StartBar({ step, go }) {
   // (whole in the tooltip: a narrow bar cuts the lines off)
   const title = `${v ? withoutMaker(v.name, v.manufacturer) : t('No bus is installed.')}${service ? ` | ${service}` : ''}`;
   const sub = [when, joined ? c.lan_server?.weather || t("the map's (the server's)") : weatherName(c.weather, s.weather), where, place].filter(Boolean).join(' | ');
+  const actions = html`<div class="bar-actions">
+      ${running > 0 && html`<a class="small" onClick=${() => set({ page: 'games' })}>${t('{n} game(s) running', { n: running })}</a>`}
+      <${Continue} go=${launch} busy=${busy} primary=${resumeFirst} />
+      ${!actionsOnly && next < STEPS.length && html`<${Button} big onClick=${() => go(STEPS[next][0])}>${t('Next:')} ${t(STEPS[next][1])}<${Icon} name="right" /></${Button}>`}
+      <${Button} kind=${resumeFirst ? '' : 'primary'} big icon="play" disabled=${!ready || busy} onClick=${() => launch()}>
+        ${busy ? t('Starting…') : another ? t('Start another game') : joined ? t('Join and drive') : c.lan_mode === 'host' ? t('Host and drive') : c.free ? t('Start driving') : t('Start the duty')}
+      </${Button}>
+    </div>`;
+  if (actionsOnly) return html`${actions}${dialog}`;
   return html`<div class="drive-bar">
     ${trip && !depotRun(trip)
       ? html`<div class="sign"><span class="no">${trip.line}</span><span class="to">${trip.terminus}</span></div>`
@@ -127,18 +143,11 @@ export function StartBar({ step, go }) {
       ${refusal && html`<span class="ellipsis" style="color:var(--warn)" title=${refusal}>${refusal}</span>`}
       ${v?.missing_packs?.length > 0 && html`<span class="ellipsis" style="color:var(--warn)" title=${v.missing_packs.join(', ')}>${t('Parts of this bus come from packs that are not installed: {packs}', { packs: v.missing_packs.join(', ') })}</span>`}
     </div>
-    <div class="bar-actions">
-      ${running > 0 && html`<a class="small" onClick=${() => set({ page: 'games' })}>${t('{n} game(s) running', { n: running })}</a>`}
-      <${Continue} go=${launch} busy=${busy} />
-      ${next < STEPS.length && html`<${Button} big onClick=${() => go(STEPS[next][0])}>${t('Next:')} ${t(STEPS[next][1])}<${Icon} name="right" /></${Button}>`}
-      <${Button} kind="primary" big icon="play" disabled=${!ready || busy} onClick=${() => launch()}>
-        ${busy ? t('Starting…') : another ? t('Start another game') : joined ? t('Join and drive') : c.lan_mode === 'host' ? t('Host and drive') : c.free ? t('Start driving') : t('Start the duty')}
-      </${Button}>
-    </div>
+    ${actions}
   </div>${dialog}`;
 }
 
-function Continue({ go, busy }) {
+function Continue({ go, busy, primary }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
   const [ask, dialog] = useConfirm();
@@ -175,13 +184,13 @@ function Continue({ go, busy }) {
     loadSituations();
   };
   return html`<div class="menu-box" ref=${box}>
-    <${Button} big icon="history" label="Continue" onClick=${() => setOpen(!open)} />
+    <${Button} big kind=${primary ? 'primary' : ''} icon="history" label="Continue" onClick=${() => setOpen(!open)} />
     ${open && html`<div class="menu up">
       ${s.situations.map((x) => html`<div class="menu-item" role="button" tabindex="0" aria-disabled=${busy} onClick=${() => !busy && (setOpen(false), go({ situation: x.file }))} onKeyDown=${(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !busy && (e.preventDefault(), setOpen(false), go({ situation: x.file }))}>
         <${Icon} name="play" size=${16} />
         <span class="grow"><b class="ellipsis">${t(x.name)}</b><span class="muted small">${new Date(x.saved * 1000).toLocaleString(language())}</span></span>
-        ${x.slot && html`<${Button} kind="ghost" small icon="edit" title="Rename the save" disabled=${busy} onClick=${(e) => (e.stopPropagation(), setNaming(x))} />`}
-        <${Button} kind="ghost" small icon="trash" title="Delete" onClick=${(e) => remove(e, x)} />
+        ${x.slot && x.editable && html`<${Button} kind="ghost" small icon="edit" title="Rename the save" disabled=${busy} onClick=${(e) => (e.stopPropagation(), setNaming(x))} />`}
+        ${x.editable && html`<${Button} kind="ghost" small icon="trash" title="Delete" onClick=${(e) => remove(e, x)} />`}
       </div>`)}
     </div>`}
     ${dialog}

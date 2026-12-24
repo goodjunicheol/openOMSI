@@ -66,6 +66,8 @@ pub(crate) struct TemporalTargets {
     pub(crate) motion_view: wgpu::TextureView,
     mask: wgpu::Texture,
     pub(crate) mask_view: wgpu::TextureView,
+    /// The late motion's group 2 over `mask_view` (`TemporalPipelines::glass_layout`).
+    pub(crate) late_glass_bg: Option<wgpu::BindGroup>,
     output_tex: wgpu::Texture,
     output_view: wgpu::TextureView,
     output_bg: wgpu::BindGroup,
@@ -102,6 +104,7 @@ pub(crate) struct TemporalState {
     /// For frame generation: the window's picture before the HUD, two in turn (on Windows the
     /// swap chain may still read the last one while the next is drawn; on a Mac they are this
     /// frame's and the last one's), and the frame the newest was drawn in (a Mac's).
+    #[cfg(any(windows, target_os = "macos"))]
     hudless: Vec<(wgpu::Texture, wgpu::TextureView)>,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     hudless_frame: Option<u64>,
@@ -155,12 +158,13 @@ pub(crate) fn temporal_mip_bias(render_w: u32, full_w: u32, extra: f32) -> f32 {
 
 /// A picture of the window's size and format for frame generation: a plain UNORM resource (the
 /// sRGB-encoded numbers, as the upscaler's input), drawn through the renderer's sRGB view.
+#[cfg(any(windows, target_os = "macos"))]
 fn hudless_target(
     device: &wgpu::Device,
     (width, height): (u32, u32),
     format: wgpu::TextureFormat,
 ) -> (wgpu::Texture, wgpu::TextureView) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.tracked_texture(&wgpu::TextureDescriptor {
         label: Some("frame generation: the picture before the HUD"),
         size: wgpu::Extent3d {
             width,
@@ -287,6 +291,24 @@ impl Renderer {
         super::dlssg::abandon();
     }
 
+    pub(crate) fn present_surface(
+        &mut self,
+        surface: &wgpu::Surface<'_>,
+        frame: wgpu::SurfaceTexture,
+    ) {
+        #[cfg(windows)]
+        if let Some(Runtime::Dlss(dlss)) = self.temporal.as_mut().map(|state| &mut state.runtime) {
+            if let Err(err) = dlss.present(surface, &self.queue, frame) {
+                log::warn!("DLSS upscaling is off after a Vulkan presentation error: {err:#}");
+                self.temporal_failed = true;
+            }
+            return;
+        }
+        #[cfg(not(windows))]
+        let _ = surface;
+        frame.present();
+    }
+
     pub(crate) fn temporal_start(&mut self) -> bool {
         if self.temporal_failed {
             if self.temporal.take().is_some() {
@@ -330,12 +352,13 @@ impl Renderer {
                         "temporal motion",
                         std::mem::size_of::<MotionUniform>() as u64,
                     ),
-                    blit_buf: uniform_buffer(&self.device, "temporal blit", 16),
+                    blit_buf: uniform_buffer(&self.device, "temporal blit", 32),
                     prev_models: None,
                     prev_epoch: u64::MAX,
                     prev_entries: 0,
                     prev: None,
                     frame: 0,
+                    #[cfg(any(windows, target_os = "macos"))]
                     hudless: Vec::new(),
                     hudless_frame: None,
                 });
@@ -401,7 +424,7 @@ impl Renderer {
                    (w, h): (u32, u32),
                    format: wgpu::TextureFormat,
                    usage: wgpu::TextureUsages| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
+            self.device.tracked_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: w,
@@ -419,7 +442,7 @@ impl Renderer {
         let targets = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         // The resource is plain UNORM, drawn through an sRGB view: cards that cast fully typed formats
         // would make an sRGB resource sRGB-typed, and FSR would read linear numbers, too dark.
-        let color = self.device.create_texture(&wgpu::TextureDescriptor {
+        let color = self.device.tracked_texture(&wgpu::TextureDescriptor {
             label: Some("temporal scene"),
             size: wgpu::Extent3d {
                 width: render.0,
@@ -466,6 +489,16 @@ impl Renderer {
         let output_view = output_tex.create_view(&Default::default());
         let color_raw_view = color.create_view(&Default::default());
         let color_bg = self.picture_group(&color_view);
+        let late_glass_bg = self.temporal_pipes.as_ref().map(|p| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("temporal late motion glass"),
+                layout: &p.glass_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&mask_view),
+                }],
+            })
+        });
         let output_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("temporal output"),
             layout: &self.scale.upscale_layout,
@@ -501,6 +534,7 @@ impl Renderer {
             motion_view,
             mask,
             mask_view,
+            late_glass_bg,
             output_tex,
             output_view,
             output_bg,
@@ -780,7 +814,16 @@ impl Renderer {
         self.queue.write_buffer(
             &d.blit_buf,
             0,
-            bytemuck::cast_slice(&[full.0 as f32, full.1 as f32, sharpen, 2.0]),
+            bytemuck::cast_slice(&[
+                full.0 as f32,
+                full.1 as f32,
+                sharpen,
+                2.0,
+                f.motion_blur,
+                0.0,
+                0.0,
+                0.0,
+            ]),
         );
         let bg = if ok { &t.output_bg } else { &t.color_bg };
         if !ok {
@@ -788,7 +831,16 @@ impl Renderer {
             self.queue.write_buffer(
                 &self.scale.upscale_buf,
                 0,
-                bytemuck::cast_slice(&[render.0 as f32, render.1 as f32, 0.0, 0.0]),
+                bytemuck::cast_slice(&[
+                    render.0 as f32,
+                    render.1 as f32,
+                    0.0,
+                    0.0,
+                    f.motion_blur,
+                    0.0,
+                    0.0,
+                    0.0,
+                ]),
             );
         }
         let mut encoder = self

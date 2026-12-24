@@ -15,24 +15,24 @@ impl World {
             hashbrown::HashSet<usize>,
             hashbrown::HashSet<String>,
         ) = {
+            let mut types: hashbrown::HashSet<usize> = p
+                .objects
+                .iter()
+                .map(|o| Arc::as_ptr(&o.ot) as usize)
+                .collect();
+            let mut splines: hashbrown::HashSet<usize> = p
+                .splines
+                .iter()
+                .map(|(_, st, _, _, _)| Arc::as_ptr(st) as usize)
+                .collect();
+            let mut trees: hashbrown::HashSet<String> =
+                p.trees.iter().map(|t| t.1.to_ascii_lowercase()).collect();
+            // (each name once and nothing allocated: the thread that draws waits for this lock)
             let gpu = self.gpu.lock();
-            (
-                p.objects
-                    .iter()
-                    .map(|o| Arc::as_ptr(&o.ot) as usize)
-                    .filter(|k| gpu.types.contains_key(k))
-                    .collect(),
-                p.splines
-                    .iter()
-                    .map(|(_, st, _, _, _)| Arc::as_ptr(st) as usize)
-                    .filter(|k| gpu.splines.contains_key(k))
-                    .collect(),
-                p.trees
-                    .iter()
-                    .map(|t| t.1.to_ascii_lowercase())
-                    .filter(|k| gpu.trees.contains_key(k))
-                    .collect(),
-            )
+            types.retain(|k| gpu.types.contains_key(k));
+            splines.retain(|k| gpu.splines.contains_key(k));
+            trees.retain(|k| gpu.trees.contains_key(k));
+            (types, splines, trees)
         };
         let mut names: Vec<(String, Vec<PathBuf>)> = Vec::new();
         let push = |name: &str, dirs: &[PathBuf], out: &mut Vec<(String, Vec<PathBuf>)>| {
@@ -115,6 +115,9 @@ impl World {
             let dirs = self.texture_dirs(&self.root, &st.dir);
             for t in &st.def.textures {
                 push(&t.file, &dirs, &mut names);
+                if !is_null_texture(&t.file) {
+                    push(&night_texture_name(&t.file), &dirs, &mut names);
+                }
             }
         }
         for (ot, tex, ..) in &p.trees {
@@ -139,18 +142,25 @@ impl World {
         names.sort();
         names.dedup();
         // find the files without the lock, then keep what the GPU does not have yet
+        // (on the pool: nothing is memoised at a start; serial, a winter first batch took 3.8 s)
         let found: Vec<(PathBuf, (String, Vec<PathBuf>))> = names
-            .into_iter()
+            .into_par_iter()
             .filter_map(|(name, dirs)| {
                 let dirs_ref: Vec<&Path> = dirs.iter().map(|d| d.as_path()).collect();
                 omsi_texture::find_texture(&name, &dirs_ref).map(|path| (path, (name, dirs)))
             })
             .collect();
-        let gpu = self.gpu.lock();
+        let wanted: Vec<bool> = {
+            let gpu = self.gpu.lock();
+            found
+                .iter()
+                .map(|(path, _)| !gpu.textures.contains_key(path))
+                .collect()
+        };
         found
             .into_iter()
-            .filter(|(path, _)| !gpu.textures.contains_key(path))
-            .map(|(_, n)| n)
+            .zip(wanted)
+            .filter_map(|((_, n), wanted)| wanted.then_some(n))
             .collect()
     }
 
@@ -320,7 +330,9 @@ impl World {
             terrain_slots: Vec::new(),
             terrain_rest: Vec::new(),
         };
-        for (mesh, o3d_mats, overrides) in &ot.meshes {
+        let deformed = ot.deformed_meshes();
+        for (mi, (original, o3d_mats, overrides)) in ot.meshes.iter().enumerate() {
+            let mesh = deformed.as_ref().map_or(original, |meshes| &meshes[mi]);
             let mut mats: Vec<MaterialId> = Vec::new();
             // (once a mesh: asked again for every slot, the 294 slots of a St-Servan crossing took 30 ms)
             let override_slots: Vec<Option<usize>> = overrides

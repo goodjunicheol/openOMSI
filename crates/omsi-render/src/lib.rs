@@ -23,6 +23,7 @@ mod cookies;
 pub use cookies::{COOKIE_LAYERS, Cookie};
 mod glass_mips;
 mod gpu_memory;
+pub mod mirror_occlusion;
 pub use gpu_memory::{Ceiling, GpuMemory, card_vram_mb, set_system_memory_mb};
 mod device_selection;
 mod passes;
@@ -38,6 +39,7 @@ mod lighting;
 pub mod pipeline_cache;
 mod pipelines;
 mod precip;
+mod precip_field;
 mod puddles;
 mod render;
 mod resources;
@@ -113,6 +115,8 @@ struct PostPipelines {
     /// Straight into the target, or gamma-encoded for FXAA.
     tonemap: wgpu::RenderPipeline,
     tonemap_encoded: wgpu::RenderPipeline,
+    /// The tone map's table of colours for this frame's grade and exposure.
+    tone_lut: wgpu::RenderPipeline,
     fxaa: wgpu::RenderPipeline,
     /// The picture as absolute radiance at half size, for the next frame's bounced light.
     history: wgpu::RenderPipeline,
@@ -120,10 +124,16 @@ struct PostPipelines {
 
 /// The pipelines of the main pass for one colour target format: the swap chain's, and
 /// the high-range one of the enhanced path.
+#[derive(Clone)]
 struct PassPipelines {
+    weather: pipelines::dry::Weather,
+    /// The same without the lamps' code (`PIPE_UNLIT`), once made.
+    unlit: Vec<wgpu::RenderPipeline>,
+    /// The `rain_free_slot`s hold the dry shading (else they share the full one).
+    rain_free: bool,
     /// Single-sampled films, drawn after resolving the scene and its reflections.
     rain_pipelines: Vec<wgpu::RenderPipeline>,
-    /// Indexed by `pipe_code`: 4 depth/blend kinds x culled x depth-biased.
+    /// Indexed by `pipe_code`: the kinds x without the PBR code x culled x depth-biased.
     pipelines: Vec<wgpu::RenderPipeline>,
     corona_pipeline: wgpu::RenderPipeline,
     /// Smoke particles (`[smoke]`): the corona sprite alpha-blended with the smoke texture.
@@ -134,6 +144,9 @@ struct PassPipelines {
     /// The rainfall (rain.wgsl), as the snowfall; with `basic_pipelines` too (`rainfall_pipeline`).
     rain_fall_pipeline: Option<wgpu::RenderPipeline>,
     sky_pipeline: wgpu::RenderPipeline,
+    /// The sun's sight for its glow (Vanilla and Vanilla+, lighting/sun_glow.rs): the dome
+    /// where no scenery covers it and everywhere, counted by occlusion queries.
+    sun_probe: Option<[wgpu::RenderPipeline; 2]>,
 }
 
 pub struct Renderer {
@@ -142,12 +155,14 @@ pub struct Renderer {
     pub adapter_name: String,
     camera_layout: wgpu::BindGroupLayout,
     material_layout: wgpu::BindGroupLayout,
+    mirror_visibility: mirror_occlusion::Visibility,
     pass: PassPipelines,
     hdr_pass: Option<PassPipelines>,
+    dry_shading: Option<pipelines::dry::DryShading>,
     /// Enhanced colour/mask without desktop ray-reflection surface attachments.
     hdr_eye_pass: Option<PassPipelines>,
-    eye_pipeline_kit: Option<pipelines::passes::EyePipelineKit>,
-    reflection_pass: Option<PassPipelines>,
+    eye_pipeline_kit: Option<pipelines::passes::OwnedPassKit>,
+    reflection_pass: Option<pipelines::passes::ReflectionPass>,
     overlay_pipeline: wgpu::RenderPipeline,
     overlay_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -165,6 +180,7 @@ pub struct Renderer {
     /// Plain opaque, alpha-tested, and the opaque portions of blended transmap materials;
     /// each has a two-sided and a culled variant.
     prepass_pipelines: [wgpu::RenderPipeline; 6],
+    solid_depth_pipelines: [wgpu::RenderPipeline; 2],
     /// Temporal upscaling: the prepass with motion vectors (made when it is asked for), the
     /// upscaler and its targets once the first frame started it, whether it could not, and
     /// whether the picture being drawn is the window's own (`render`: the one it is for).
@@ -172,6 +188,10 @@ pub struct Renderer {
     temporal: Option<TemporalState>,
     temporal_failed: bool,
     temporal_window: bool,
+    /// Strength of the glow around nightmap-lit surfaces, from `Settings::nightmap_glow`. The
+    /// renderer keeps it separately from the lighting so a view that is not the player's own
+    /// (a mirror, a photo, an off-screen picture) can leave it out.
+    nightmap_glow: f32,
     temporal_kept: Option<temporal::Runtime>,
     /// The upscaler failed while the card was out of memory: the options it was drawn with,
     /// tried once more when the texture budget has had its time (`retry_upscaler`), its
@@ -233,6 +253,9 @@ pub struct Renderer {
     pub address_next: std::cell::Cell<TexAddressing>,
     /// The vehicles' road dirt the enhanced picture lays over them (`set_vehicle_dirt`).
     pub(crate) vehicle_dirt: vehicle_dirt::DirtState,
+    /// What the light maps' place, the plain sky and the snow tracks' place hold
+    /// (`write_place_uniforms`).
+    places_sent: [std::cell::RefCell<Vec<u8>>; 3],
     /// The next material is lit at night by the tile light maps (`[LightMapMapping]`, the
     /// splines) instead of the map's lamps.
     pub light_map_next: std::cell::Cell<bool>,
@@ -251,9 +274,14 @@ pub struct Renderer {
     /// Draw the models' `[isshadow]` shadow blobs (see [`RenderOptions::shadow_blobs`]).
     /// Settable while the game runs, so the graphics list can switch it off at once.
     pub shadow_blobs: bool,
+    /// Driving motion blur of the window's next frames, 0 off .. 1 at full strength.
+    /// The app sets it from the player bus's speed each frame; the HUD is drawn afterwards.
+    pub(crate) driving_motion_blur: f32,
     /// GPU time per pass (OMSI_GPU_TIMERS, when the device has timestamp queries): the
     /// physical mirrors, desktop and each headset eye timed independently.
     gpu_timers: [Option<GpuTimers>; 4],
+    /// Vanilla and Vanilla+: how much of the sun is in sight, for its glow.
+    sun_sight: Option<lighting::SunSight>,
     /// Pictures drawn since start: physical mirrors, desktop, left eye, right eye.
     pictures: std::cell::Cell<[u64; 4]>,
     /// Seconds spent per stage of `render_inner` since start (OMSI_PROFILE).
@@ -268,12 +296,19 @@ pub struct Renderer {
     /// Reuse a small set of encoding workers instead of creating OS threads for each
     /// main/mirror picture. Keep these separate from simulation's worker queue.
     encoding_pool: Option<rayon::ThreadPool>,
+    /// Instances any of the current mirror batch's cameras could see (see
+    /// `Renderer::render_to_textures`): the per-mirror cull then tests only these
+    /// instead of the whole scene, once per mirror.
+    cull_restrict: Option<Vec<usize>>,
     _device_poller: Option<DevicePoller>,
     /// Vertex data of changed meshes (skinned people, the driver) waiting for the next
-    /// picture: (mesh, bytes). Written with one staging buffer and a copy each at the start
-    /// of the frame - a `write_buffer` per mesh made wgpu create a staging buffer for every
-    /// one of them, forty a frame with a crowd at a stop.
-    pending_meshes: std::cell::RefCell<Vec<(MeshId, Vec<u8>)>>,
+    /// picture. Keep the latest pose in its original allocation until upload.
+    pending_meshes: std::cell::RefCell<Vec<(MeshId, Vec<Vertex>)>>,
+    /// Meshes posed on the GPU this frame, to be dispatched before the passes that draw
+    /// them (see `Renderer::pose_skinned_mesh`).
+    pending_skin: std::cell::RefCell<Vec<MeshId>>,
+    /// The skinning pass's layout and pipeline, made when the first mesh is skinned.
+    skin_pipelines: std::cell::OnceCell<crate::resources::SkinPipelines>,
     /// What a freed mesh and a freed material hold (see `free_mesh`), made once.
     freed: std::cell::OnceCell<Freed>,
     /// Enhanced+: the ray tracer (on a device with ray queries, see `RenderOptions::ray_tracing`).
@@ -317,6 +352,8 @@ pub struct RenderOptions {
     pub shadow_size: u32,
     /// Screen-space ambient occlusion.
     pub ssao: bool,
+    /// Opt-in quarter-resolution raster AO; does not enable AO by itself.
+    pub ssao_cheap: bool,
     /// The 3D picture of the window drawn at this fraction of its size and scaled up
     /// (0.5..1); 0 = automatic: full size up to `AUTO_SCALE_PIXELS`, smaller above.
     pub render_scale: f32,
@@ -366,6 +403,10 @@ pub struct RenderOptions {
     /// Only the meshes the models mark `[shadow]` cast sun shadows, as in OMSI 2 (else every
     /// solid mesh does).
     pub omsi_shadow_casters: bool,
+    /// How far the shadows of smaller things reach (#3053): 0 as before (beyond the near
+    /// cascade's 140 m only what is 6 m across or more casts a shadow), 1 far (2 m: cars,
+    /// trees, houses), 2 farthest (0.6 m: posts, people) - into the far cascade's 700 m.
+    pub distant_shadows: u8,
     /// Draw the models' `[isshadow]` shadow meshes - OMSI's flat blob under a vehicle,
     /// standing in for the sky light the body keeps off the road (see [`Instance::blob`]).
     /// Off, the sun shadow map is all the shading under a vehicle, and the blob (which
@@ -380,6 +421,9 @@ pub struct RenderOptions {
     /// they are built where the texture layout supports them. Native desktop backends
     /// keep them available for switching modes in-game.
     pub no_enhanced: bool,
+    /// Fixed Vanilla session: omit PBR maps and specialize the classic shading module.
+    /// Changing this requires reloading scene materials as well as pipelines.
+    pub classic_only: bool,
     /// The launcher's preview (the showroom) in plain graphics: no enhanced pipelines,
     /// reflection probe or cloud noise are made for it, on any device.
     pub preview_only: bool,
@@ -412,8 +456,21 @@ pub struct RenderOptions {
     /// fog (volumetric_fog.wgsl). Off, the analytic fog of the main pass as before.
     pub volumetric_fog: bool,
     pub puddle_reflections: bool,
+    /// Phones' light mode: a lower smallest render scale, cheaper blended surfaces and upscale.
+    pub light: bool,
+    /// Drawn in a window: what it can start without is made on a thread. Set by `open_on`.
+    pub in_window: bool,
     pub max_scene: Option<(u32, u32)>,
     pub detailed_trees: bool,
+    /// Vanilla and Vanilla+: the sun's glow (OMSI 2's *Sun glow*, options.cfg `[sunglow]`;
+    /// the settings' `sun_glow`), see lighting/sun_glow.rs.
+    pub sun_glow: bool,
+}
+
+impl RenderOptions {
+    pub(crate) fn cheap_ao(&self) -> bool {
+        self.ssao_cheap || omsi_cfg::flags::OMSI_SSAO_CHEAP.is_set()
+    }
 }
 
 impl Default for RenderOptions {
@@ -423,6 +480,7 @@ impl Default for RenderOptions {
             anisotropy: 8,
             shadow_size: SHADOW_SIZE,
             ssao: true,
+            ssao_cheap: false,
             render_scale: 0.0,
             fsr1: false,
             temporal: None,
@@ -439,23 +497,31 @@ impl Default for RenderOptions {
             mirror_shadows: false,
             mirror_particles: false,
             omsi_shadow_casters: false,
+            distant_shadows: 0,
             shadow_blobs: true,
             reflections: true,
             no_enhanced: false,
+            classic_only: false,
             preview_only: false,
             ray_tracing: false,
             rt_gi: false,
             street_light: None,
+            in_window: false,
             light_shadows: 1,
             cloud_shadows: false,
             light_glow: false,
             volumetric_fog: true,
             puddle_reflections: true,
+            light: false,
             max_scene: None,
             detailed_trees: false,
+            sun_glow: true,
         }
     }
 }
+
+/// The smallest dynamic render scale in light mode (0.55 otherwise).
+pub const LIGHT_MIN_SCALE: f32 = 0.35;
 
 /// Automatic render scale: a window of up to this many pixels is drawn at full size (the
 /// default 1600x900 window and a 2560x1080 screen are); a bigger one - a Retina window has
@@ -580,6 +646,8 @@ fn color_targets_for(
 pub const SHADOW_RANGE: f32 = 140.0;
 /// Half size of the far cascade (m): coarser, but reaches the whole visible street.
 pub const SHADOW_RANGE_FAR: f32 = 700.0;
+/// The smallest mesh (bounding radius, m) the far cascade draws, by `distant_shadows`.
+pub const SHADOW_FAR_MIN_RADIUS: [f32; 3] = [6.0, 2.0, 0.6];
 /// Half size of the close cascade around the camera (m). The near cascade's texel is
 /// 280 m / 2048 = 14 cm, and a moving bus's shadow edge stepped from texel to texel: the
 /// shadow trembled while driving. The close map (the right half of the near map's atlas)
@@ -607,25 +675,49 @@ impl Renderer {
     /// Desktop-only renderers never compile the headset variants.
     pub fn prepare_xr_eye_pipelines(&mut self) {
         if let Some(kit) = self.eye_pipeline_kit.take() {
-            let (pass, prefill) = kit.build(&self.device);
+            let (pass, prefill) = kit.build_eyes(&self.device);
             self.prepass_eye_pipelines = Some(prefill);
             self.hdr_eye_pass = Some(pass);
         }
     }
 
-    fn main_pass(&self, enhanced: bool, reflections: bool, eye_color: bool) -> &PassPipelines {
-        if enhanced && eye_color {
-            self.hdr_eye_pass
+    /// The classic pass with the puddles' reflections, once it is made.
+    fn reflections(&self) -> Option<&PassPipelines> {
+        self.reflection_pass.as_ref()?.get(&self.device)
+    }
+
+    fn main_pass(&self, f: &passes::FrameCtx) -> &PassPipelines {
+        if f.enhanced && f.eye_color {
+            return self
+                .hdr_eye_pass
                 .as_ref()
                 .or(self.hdr_pass.as_ref())
-                .unwrap()
-        } else if enhanced {
+                .unwrap();
+        }
+        let full = if f.reflection_frame {
+            self.reflections().unwrap()
+        } else if f.enhanced {
             self.hdr_pass.as_ref().unwrap()
-        } else if reflections {
-            self.reflection_pass.as_ref().unwrap()
         } else {
             &self.pass
+        };
+        if let Some((d, look)) = self.dry_shading.as_ref().zip(f.rainy) {
+            return d
+                .get_rainy(&self.device, full, look, f.reflection_frame)
+                .unwrap_or(full);
         }
+        if f.reflection_frame {
+            return full;
+        }
+        let snowy = pipelines::dry::snowy_frame(f.lighting, f.enhanced);
+        if let Some(d) = self.dry_shading.as_ref().filter(|_| snowy) {
+            return d.get_snowy(&self.device, full).unwrap_or(full);
+        }
+        self.dry_shading
+            .as_ref()
+            .zip(f.dry)
+            .and_then(|(d, look)| d.get(&self.device, full, look))
+            .unwrap_or(full)
     }
 
     fn prefill_pipelines(&self, eye_color: bool) -> Option<&[wgpu::RenderPipeline; 6]> {
@@ -650,7 +742,14 @@ impl Renderer {
         if self.options.render_scale > 0.0 {
             s
         } else {
-            (s * self.scale.dynamic_scale.get()).clamp(0.5, 1.0)
+            (s * self.scale.dynamic_scale.get()).clamp(
+                if self.options.light {
+                    LIGHT_MIN_SCALE
+                } else {
+                    0.5
+                },
+                1.0,
+            )
         }
     }
 
@@ -660,10 +759,16 @@ impl Renderer {
     /// keep their render targets.
     pub fn set_dynamic_scale(&self, s: f32) {
         // (1, 0.85, 0.7 or 0.55 - the last for a phone's chip that is still too slow: see
-        // the game's governor)
-        let s = s.clamp(0.55, 1.0);
-        let level = [1.0f32, 0.85, 0.7, 0.55]
+        // the game's governor; light mode goes on to 0.45 and 0.35)
+        let min = if self.options.light {
+            LIGHT_MIN_SCALE
+        } else {
+            0.55
+        };
+        let s = s.clamp(min, 1.0);
+        let level = [1.0f32, 0.85, 0.7, 0.55, 0.45, 0.35]
             .into_iter()
+            .filter(|l| *l >= min - 1e-3)
             .min_by(|a, b| (a - s).abs().total_cmp(&(b - s).abs()))
             .unwrap_or(1.0);
         self.scale.dynamic_scale.set(level);
@@ -699,6 +804,26 @@ impl Renderer {
             self.scale.fsr_target.get_mut().clear();
         }
         !refused_now
+    }
+
+    /// The driving motion blur of the window's next frames: 0 off, 1 at full strength.
+    /// The app sets it from the player bus's speed each frame; the HUD stays sharp.
+    pub fn set_driving_motion_blur(&mut self, amount: f32) {
+        self.driving_motion_blur = if amount.is_finite() {
+            amount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// This frame's blur amount, zero for mirrors, VR eyes and triple panels. Values below
+    /// 0.01 count as off, so FSR 1 stays on while the bus is nearly still.
+    pub(crate) fn driving_blur_amount(&self, window: bool) -> f32 {
+        if window && self.driving_motion_blur >= 0.01 {
+            self.driving_motion_blur
+        } else {
+            0.0
+        }
     }
 
     /// FSR 1, its sharpening and the render scale as last asked for (`set_upscaler`; at the
@@ -829,8 +954,12 @@ fn scene_scale_within(s: f32, max_scene: Option<(u32, u32)>, width: u32, height:
 /// Is `p` inside a vehicle's `[boundingbox]` (origin, heading in degrees, w l h cx cy cz)?
 /// The same box the shader keeps the weather out of, without its margins.
 fn point_in_vehicle_box(p: DVec3, (origin, heading, bb): &(DVec3, f64, [f32; 6])) -> bool {
-    let d = (p - *origin).as_vec3();
-    let (sh, ch) = (*heading as f32).to_radians().sin_cos();
+    point_in_turned_box(p, *origin, (*heading as f32).to_radians().sin_cos(), bb)
+}
+
+/// `point_in_vehicle_box` with the heading's sine and cosine given.
+fn point_in_turned_box(p: DVec3, origin: DVec3, (sh, ch): (f32, f32), bb: &[f32; 6]) -> bool {
+    let d = (p - origin).as_vec3();
     let x = d.x * ch - d.y * sh - bb[3];
     let y = d.x * sh + d.y * ch - bb[4];
     let z = d.z - bb[5];
@@ -867,3 +996,10 @@ mod tests;
 
 /// Panics caught on purpose (a driver wgpu cannot use): see `omsi_cfg::panic_guard`.
 pub use omsi_cfg::panic_guard::{catch, catching};
+
+impl Renderer {
+    /// Whether the fixed graphics session requires PBR texture maps.
+    pub fn pbr_maps_enabled(&self) -> bool {
+        !self.options.classic_only && !omsi_cfg::flags::OMSI_NO_PBR.is_set()
+    }
+}

@@ -164,6 +164,50 @@ pub enum TexAddressing {
     MirrorOnce,
 }
 
+/// Consecutive materials share one GPU allocation. Each bind group still sees
+/// just its own uniform. No offsets are recycled while an old bundle might
+/// hold the binding. The scene keeps only the page currently being filled.
+#[derive(Clone)]
+pub(crate) struct MaterialSlot {
+    pub(crate) page: wgpu::Buffer,
+    pub(crate) offset: u64,
+}
+
+impl MaterialSlot {
+    const SIZE: u64 = std::mem::size_of::<MaterialUniform>() as u64;
+
+    fn upload(renderer: &Renderer, scene: &mut Scene, uniform: &MaterialUniform) -> Self {
+        let next = scene.next_material_slot.get_or_insert_with(|| {
+            let alignment = renderer.device.limits().min_uniform_buffer_offset_alignment as u64;
+            let stride = Self::SIZE.next_multiple_of(alignment.max(wgpu::COPY_BUFFER_ALIGNMENT));
+            let page = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("material uniforms"),
+                size: stride * 32,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            (Self { page, offset: 0 }, stride)
+        });
+        let slot = next.0.clone();
+        renderer
+            .queue
+            .write_buffer(&slot.page, slot.offset, bytemuck::bytes_of(uniform));
+        next.0.offset += next.1;
+        if next.0.offset >= slot.page.size() {
+            scene.next_material_slot = None;
+        }
+        slot
+    }
+
+    fn binding(&self) -> wgpu::BindingResource<'_> {
+        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: &self.page,
+            offset: self.offset,
+            size: wgpu::BufferSize::new(Self::SIZE),
+        })
+    }
+}
+
 /// What a material's bind group is made of: its textures (slot and generation), the
 /// sampler and the uniform values.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -175,11 +219,10 @@ pub(crate) struct BindKey {
     pub(crate) uniform: [u32; 64],
 }
 
+/// (the first fields are what the draw lists read of a draw's material, on one cache line)
+#[repr(C, align(64))]
 pub struct Material {
-    pub texture: Option<TextureId>,
     pub alpha: AlphaMode,
-    pub color: [f32; 4],
-    pub unlit: bool,
     /// `[matl_noZwrite]`: a blended surface (glass, rain film, dirt) that must not write
     /// depth, or everything blended behind it is thrown away - which is what punched holes
     /// into the world seen through a window or a mirror.
@@ -192,6 +235,13 @@ pub struct Material {
     /// `[matl_Zbias]`: a positive bias pulls a decal in front of the coplanar surface
     /// under it (drawn with the depth bias of the road surfaces).
     pub z_bias: i32,
+    /// Materials that draw alike (same textures, sampler and values) share this number.
+    pub(crate) look: u32,
+    /// Per picture (`Look`): is it shaded without the PBR and glass code (`plain_material`)?
+    pub(crate) plain: [bool; 3],
+    pub texture: Option<TextureId>,
+    pub color: [f32; 4],
+    pub unlit: bool,
     pub nightmap: Option<TextureId>,
     pub lightmap: Option<TextureId>,
     pub envmap: Option<(TextureId, f32)>,
@@ -208,22 +258,27 @@ pub struct Material {
     /// Keep the exact material parameters so a CTC texture swap can change only the diffuse
     /// map without losing map lighting, moisture, screen, or other renderer flags.
     pub(crate) uniform: MaterialUniform,
-    pub(crate) buf: wgpu::Buffer,
+    pub(crate) buf: MaterialSlot,
     pub(crate) bind_group: wgpu::BindGroup,
-    /// Materials that draw alike (same textures, sampler and values) share this number.
-    pub(crate) look: u32,
 }
 
 impl Material {
     /// Whether the material samples texture `id`.
     pub fn uses_texture(&self, id: TextureId) -> bool {
-        self.texture == Some(id)
-            || self.nightmap == Some(id)
-            || self.lightmap == Some(id)
-            || self.envmap.map(|e| e.0) == Some(id)
-            || self.transmap.map(|t| t.0) == Some(id)
-            || self.env_mask == Some(id)
-            || self.bump.map(|b| b.0) == Some(id)
+        self.textures().contains(&Some(id))
+    }
+
+    /// Every texture slot the material samples (`None` for an empty slot).
+    pub fn textures(&self) -> [Option<TextureId>; 7] {
+        [
+            self.texture,
+            self.nightmap,
+            self.lightmap,
+            self.envmap.map(|e| e.0),
+            self.transmap.map(|t| t.0),
+            self.env_mask,
+            self.bump.map(|b| b.0),
+        ]
     }
 
     /// `[matl_transmap]` was given, its file there or not (the shader's
@@ -295,6 +350,14 @@ pub struct MaterialExtra {
     /// The film of water on a window (`[alphascale] Rain_Window_…`): drawn as drops that sit,
     /// gather and run down the glass instead of the texture sliding down as a whole.
     pub rain_film: bool,
+    /// The rain film is a roof hatch's (`[alphascale] Rain_Roofhatch_Norm_Wetness`, #3490):
+    /// no runner goes down it by its weight; the airstream alone moves its drops, from
+    /// still at a standstill to running back over it at speed. `sway.w` -1 for the shader.
+    pub roof_hatch: bool,
+    /// A rain film drawn as the bus's own sliding texture (rain quality Low): its texture
+    /// repeated three times (`scene_vertex`), its drops a third the size - drawn as they
+    /// were, they were rings centimetres across (#5018). `sway.w` -2 for the shader.
+    pub texture_rain: bool,
     /// The map's water (`texture/water.tga`): Enhanced draws it as water - a smooth surface
     /// mirroring the sky more the flatter it is seen, rippled by small waves.
     pub water: bool,
@@ -305,9 +368,10 @@ pub struct MaterialExtra {
     /// OMSI 2 shows a tree standing right under a street lamp dark; Vanilla+ and Enhanced
     /// still light them.
     pub tree: bool,
-    /// 1 when the texture's `.cfg` sidecar carries `[moisture]`/`[puddles]`: the road of a
-    /// junction or crossing object gets wet and collects puddles like a spline's.
+    /// Wetness from `[moisture]`/`[puddles]` on a junction or crossing object; `[wet]`
+    /// paint opts its brush mask to weight the film (`extra.x` 1.5).
     pub moisture: f32,
+    pub wet_opt_in: bool,
     /// `[matl_transmap]` was given, whether or not its file is there: Omsi.exe raises the
     /// material's transmap flag before it reads the name (0x7fbbf4), and with it the
     /// `[matl_envmap]` reflection goes by the texture's alpha instead of the factor.
@@ -526,7 +590,11 @@ impl Renderer {
         material: MaterialId,
     ) {
         if let Some(m) = scene.instances[instance].materials.get_mut(slot) {
+            let changed = *m != material;
             *m = material;
+            if changed {
+                scene.invalidate_mirror_visibility();
+            }
             scene.update_active_film(instance);
         }
     }
@@ -672,13 +740,7 @@ impl Renderer {
         let (bind_group, buf) = match scene.bind_groups.get(&key) {
             Some((bg, b)) => (bg.clone(), b.clone()),
             None => {
-                let buf = buffer_init(
-                    &self.device,
-                    &self.queue,
-                    None,
-                    bytemuck::bytes_of(&uniform),
-                    wgpu::BufferUsages::UNIFORM,
-                );
+                let buf = MaterialSlot::upload(self, scene, &uniform);
                 let bind_group = self.material_bind_group(
                     &scene.textures,
                     MaterialMaps {
@@ -721,6 +783,7 @@ impl Renderer {
             buf,
             bind_group,
             look,
+            plain: plain_looks(&uniform),
         });
         Some(scene.materials.len() - 1)
     }
@@ -775,6 +838,7 @@ impl Renderer {
         repeats: f32,
         nightmap: Option<TextureId>,
         moisture: f32,
+        wet_opt_in: bool,
     ) -> MaterialId {
         // The brush mask includes fully transparent road cutouts. Those fragments must
         // never write biased terrain depth over the splines drawn in the next phase:
@@ -795,6 +859,7 @@ impl Renderer {
             moisture,
             MaterialExtra {
                 no_z_write: true,
+                wet_opt_in,
                 ..MaterialExtra::default()
             },
         )
@@ -942,7 +1007,7 @@ impl Renderer {
                 },
             ],
             extra: [
-                if terrain.is_some() { 1.0 } else { 0.0 },
+                terrain.map_or(0.0, |_| 1.0 + extra.wet_opt_in as u32 as f32 * 0.5),
                 terrain.map(|t| t.0).unwrap_or(1.0),
                 terrain.map(|t| t.1).unwrap_or(1.0),
                 match (nightmap.is_some(), extra.night_switched) {
@@ -971,13 +1036,8 @@ impl Renderer {
                 // night texture supplies a clear vehicle material's coverage; bit 32: no road
                 // dirt (`[matl_nodirt]`)
                 (if env_mask.is_some() { 1.0 } else { 0.0 })
-                    + if extra.transmap_declared || transmap.is_some() {
-                        2.0
-                    } else {
-                        0.0
-                    }
-                    + if extra.metal_ok { 4.0 } else { 0.0 }
-                    + if extra.solid { 8.0 } else { 0.0 }
+                    + (extra.transmap_declared || transmap.is_some()) as u32 as f32 * 2.0
+                    + (extra.metal_ok as u32 * 4 + extra.solid as u32 * 8) as f32
                     + if extra.no_dirt { 32.0 } else { 0.0 }
                     + if extra.night_alpha
                         && alpha == AlphaMode::Blend
@@ -1053,7 +1113,21 @@ impl Renderer {
                     },
                 ]
             },
-            sway: extra.sway.map_or([0.0; 4], |s| [1.0, s[0], s[1], s[2]]),
+            sway: extra.sway.map_or(
+                [
+                    0.0,
+                    0.0,
+                    0.0,
+                    if extra.roof_hatch {
+                        -1.0
+                    } else if extra.texture_rain {
+                        -2.0
+                    } else {
+                        0.0
+                    },
+                ],
+                |s| [1.0, s[0], s[1], s[2]],
+            ),
             // (no mask bound - its file missing - no glow: the slot would shine all over)
             // (y: an LED panel's share of its glow, see `MaterialExtra::led_glow`)
             glow: [
@@ -1093,13 +1167,7 @@ impl Renderer {
         let (bind_group, buf) = match scene.bind_groups.get(&key) {
             Some((bg, b)) => (bg.clone(), b.clone()),
             None => {
-                let buf = buffer_init(
-                    &self.device,
-                    &self.queue,
-                    None,
-                    bytemuck::bytes_of(&uniform),
-                    wgpu::BufferUsages::UNIFORM,
-                );
+                let buf = MaterialSlot::upload(self, scene, &uniform);
                 let bind_group = self.material_bind_group(
                     &scene.textures,
                     MaterialMaps {
@@ -1142,6 +1210,7 @@ impl Renderer {
             buf,
             bind_group,
             look,
+            plain: plain_looks(&uniform),
         });
         scene.materials.len() - 1
     }
@@ -1153,7 +1222,7 @@ impl Renderer {
         textures: &[GpuTexture],
         maps: MaterialMaps,
         address: TexAddressing,
-        buf: &wgpu::Buffer,
+        buf: &MaterialSlot,
     ) -> wgpu::BindGroup {
         let view = |t: Option<TextureId>, or: &'_ GpuTexture| -> wgpu::TextureView {
             t.and_then(|t| textures.get(t))
@@ -1191,7 +1260,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: buf.as_entire_binding(),
+                    resource: buf.binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
