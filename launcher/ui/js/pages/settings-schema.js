@@ -501,6 +501,7 @@ const gameplay = {
         { type: 'toggle', key: 'damage_steering', label: 'Steering damage', help: 'A hard blow at the front makes the steering pull to one side, turn slower and less far, and jam when it is wrecked, until the bus is repaired', when: (s) => !!s.realistic_damage },
         { type: 'toggle', key: 'damage_engine', label: 'Engine damage', help: 'A blow near the engine makes it smoke black, stumble and lose power, and give no drive once it is wrecked, until the bus is repaired', when: (s) => !!s.realistic_damage },
         { type: 'slider', key: 'potholes', label: 'Potholes', help: 'Small dips in the road surface that the wheels drop into; 0% none, 1% a few, 100% many. The road itself stays level between them', min: 0, max: 100, step: 1, def: 0, format: (v) => (v < 0.5 ? t('Off') : `${Math.round(v)}%`), store: (v) => Math.min(100, Math.max(0, Math.round(v))) },
+        { type: 'toggle', key: 'crash_sound', label: 'Crash sound', help: 'A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav' },
         { type: 'toggle', key: 'use_real_time', label: 'Start at the real time' },
         { type: 'toggle', key: 'use_real_date', label: "Start on today's date" },
         { type: 'toggle', key: 'use_real_year', label: "Keep today's year, even outside the map's years", when: (s) => s.use_real_date },

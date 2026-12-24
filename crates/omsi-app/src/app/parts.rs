@@ -245,6 +245,7 @@ impl App {
             depot_prev: _,
             charter: _,
             g_meter: _,
+            crash_sound: _,
             eco: _,
         } = session;
         Parts {

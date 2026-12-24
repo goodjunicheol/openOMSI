@@ -16,6 +16,8 @@ mod admin_panel;
 mod cab_wheel_shake;
 /// A charter trip on a free drive (`--charter-from` / `--charter-to`).
 mod charter;
+/// The bang of a crash (setting `crash_sound`).
+mod crash_sound;
 /// The eco driving meter at the bottom of the screen (setting `eco_meter`).
 mod eco;
 /// The ride comfort meter at the bottom of the screen (setting `g_meter`).
@@ -830,6 +832,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             duty_places: false,
             charter: None,
             g_meter: Default::default(),
+            crash_sound: Default::default(),
             eco: Default::default(),
             rain,
             cabin_air,

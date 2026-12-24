@@ -9896,3 +9896,7 @@ _version: 2
   en: "A circle at the bottom: its dot moves the way the passengers are pulled when you pull away, brake or take a bend too hard"
 "Controls profile":
   en: "Controls profile"
+"Crash sound":
+  en: "Crash sound"
+"A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav":
+  en: "A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav"

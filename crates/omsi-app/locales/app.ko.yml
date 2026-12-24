@@ -3506,3 +3506,5 @@
 "Ride comfort meter": "승차감 미터"
 "A circle at the bottom: its dot moves the way the passengers are pulled when you pull away, brake or take a bend too hard": "화면 하단 원: 출발, 제동, 급한 코너에서 승객이 쏠리는 방향으로 점이 움직입니다"
 "Controls profile": "조작 프로필"
+"Crash sound": "충돌 소리"
+"A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav": "버스가 무언가에 부딪히면 쾅 소리가 납니다. 세게 부딪힐수록 크고 묵직해집니다. 직접 넣은 소리가 있으면 그것을 씁니다: Sounds/openOMSI/crash_light.wav, crash.wav, crash_heavy.wav"
