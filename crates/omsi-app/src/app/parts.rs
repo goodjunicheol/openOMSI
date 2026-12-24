@@ -246,6 +246,8 @@ impl App {
             charter: _,
             g_meter: _,
             crash_sound: _,
+            replay: _,
+            replay_view: _,
             eco: _,
         } = session;
         Parts {

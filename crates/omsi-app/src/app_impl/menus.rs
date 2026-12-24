@@ -532,6 +532,10 @@ impl App {
                 self.close_game_menu();
                 self.enter_photo();
             }
+            "replay" => {
+                self.close_game_menu();
+                self.enter_replay();
+            }
             "skipstop" => {
                 self.close_game_menu();
                 self.skip_next_stop();
@@ -954,7 +958,7 @@ impl crate::App {
 
 /// The lines of the game menu: (what, label). What can be set is on the pages behind
 /// "Options", "Vehicle options" and "World options" (see `game_lists`).
-pub(crate) const GAME_MENU: [(&str, &str); 17] = [
+pub(crate) const GAME_MENU: [(&str, &str); 18] = [
     ("resume", "Resume"),
     ("options", "Options..."),
     ("controls", "Controls..."),
@@ -973,6 +977,7 @@ pub(crate) const GAME_MENU: [(&str, &str); 17] = [
     ("load", "Load a situation..."),
     ("shot", "Screenshot"),
     ("photo", "Photo mode"),
+    ("replay", "Replay"),
     ("quit", "End the session"),
 ];
 

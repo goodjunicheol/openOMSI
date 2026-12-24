@@ -418,6 +418,8 @@ pub struct Frame<'a> {
     pub g_meter: Option<crate::g_meter::GMeterView>,
     /// The eco driving meter beside it (setting `eco_meter`).
     pub eco: Option<crate::eco::EcoView>,
+    /// The replay's bar (see `replay`).
+    pub replay: Option<crate::replay::ReplayHud>,
     /// What kind of menu the lines belong to.
     pub menu_kind: MenuKind,
     /// The open list's title and the small line above it (the line a tour list is of).
@@ -656,6 +658,9 @@ impl Ui {
         }
         if let Some(e) = f.eco.filter(|_| f.menu.is_none() && !f.paused) {
             self.draw_eco(r, scene, f, e, s);
+        }
+        if let Some(rp) = f.replay.as_ref().filter(|_| f.menu.is_none()) {
+            self.draw_replay(r, scene, f, rp, s);
         }
         if let Some(fps) = f.fps.as_deref() {
             self.draw_fps(r, scene, f, s, fps);
@@ -949,6 +954,71 @@ impl Ui {
         let reach = rad - 3.0 * s - dr;
         let (dx, dy) = (cx + g.dot.0 * reach, cy + g.dot.1 * reach);
         self.text.rounded(r, scene, circle(dx, dy, dr), dr, crate::g_meter::dot_color(g.level));
+    }
+
+    /// The replay's bar: a card at the bottom middle - what is played, where in it and how
+    /// fast, the crashes marked on the bar, the bus's speed and pedals then, and the keys.
+    fn draw_replay(&mut self, r: &Renderer, scene: &mut Scene, f: &Frame, rp: &crate::replay::ReplayHud, s: f32) {
+        let w = (620.0 * s).min(f.width - 16.0 * s).round();
+        let h = (104.0 * s).round();
+        let x0 = ((f.width - w) * 0.5).round();
+        let y0 = (f.height - 18.0 * s - h).round();
+        self.hud_card(r, scene, [x0, y0, x0 + w, y0 + h], hud::RADIUS * s, 1.0, s);
+        let ink = hud::text(self.hud.ink);
+        let faint = |a: u8| [ink[0], ink[1], ink[2], a];
+        let red = [255, 69, 58, 255];
+        let pad = 14.0 * s;
+        let put = |this: &mut Self, scene: &mut Scene, text: &str, px: f32, color: [u8; 4], x: f32, y: f32, right: bool| -> f32 {
+            let l = this.text.label_op(r, scene, text, (px * s).round() as u32, color, 1.0);
+            let x = if right { x - l.w as f32 } else { x }.round();
+            let y = y.round();
+            scene.overlays.push((l.tex, [x, y, x + l.w as f32, y + l.h as f32]));
+            l.w as f32
+        };
+        // the first line: what is played, and where in it
+        let mmss = |t: f32| format!("{}:{:02}", (t / 60.0) as u32, (t % 60.0) as u32);
+        let y1 = y0 + pad * 0.7;
+        let tag = omsi_ui::tr("REPLAY");
+        let tw = put(self, scene, &tag, 13.0, red, x0 + pad, y1, false);
+        let title = if rp.sources > 1 {
+            format!("{}  ({}/{})", rp.title, rp.source + 1, rp.sources)
+        } else {
+            rp.title.clone()
+        };
+        put(self, scene, &title, 13.0, ink, x0 + pad + tw + 10.0 * s, y1, false);
+        let state = if rp.playing { omsi_ui::tr("Playing") } else { omsi_ui::tr("Stopped") };
+        let speed = if (rp.speed - rp.speed.round()).abs() < 1e-3 { format!("x{}", rp.speed as u32) } else { format!("x{}", rp.speed) };
+        put(self, scene, &format!("{state} {speed}   {} / {}", mmss(rp.at), mmss(rp.len)), 13.0, ink, x0 + w - pad, y1, true);
+        // the bar, the crashes on it and where the replay is
+        let (bx0, bx1) = (x0 + pad, x0 + w - pad);
+        let by = (y0 + 40.0 * s).round();
+        let bh = (8.0 * s).round();
+        let frac = (rp.at / rp.len.max(1e-3)).clamp(0.0, 1.0);
+        self.text.rounded(r, scene, [bx0, by, bx1, by + bh], bh * 0.5, faint(45));
+        self.text.rounded(r, scene, [bx0, by, bx0 + (bx1 - bx0) * frac, by + bh], bh * 0.5, [10, 132, 255, 230]);
+        for c in &rp.crashes {
+            let cx = (bx0 + (bx1 - bx0) * c.clamp(0.0, 1.0)).round();
+            self.text.rounded(r, scene, [cx - 2.0 * s, by - 4.0 * s, cx + 2.0 * s, by + bh + 4.0 * s], 2.0 * s, red);
+        }
+        let hx = (bx0 + (bx1 - bx0) * frac).round();
+        self.text.rounded(r, scene, [hx - 6.0 * s, by - 3.0 * s, hx + 6.0 * s, by + bh + 3.0 * s], 6.0 * s, ink);
+        // the bus then: its speed and pedals
+        let y3 = y0 + 62.0 * s;
+        let kw = put(self, scene, &format!("{:.0} km/h", rp.kmh), 15.0, ink, x0 + pad, y3, false);
+        let px0 = x0 + pad + kw + 12.0 * s;
+        let pw = 46.0 * s;
+        let ph = 6.0 * s;
+        for (k, (v, col)) in [(rp.throttle, [52, 199, 89, 255]), (rp.brake, red)].into_iter().enumerate() {
+            let yy = (y3 + 3.0 * s + k as f32 * (ph + 4.0 * s)).round();
+            self.text.rounded(r, scene, [px0, yy, px0 + pw, yy + ph], ph * 0.5, faint(40));
+            self.text.rounded(r, scene, [px0, yy, px0 + pw * v.clamp(0.0, 1.0), yy + ph], ph * 0.5, col);
+        }
+        // the keys
+        let keys = omsi_ui::tr("Space play/stop · arrows 5 s, speed · 1 2 3 camera · PgUp crashes · Esc back");
+        put(self, scene, &keys, 11.0, faint(160), x0 + w - pad, y3 + 2.0 * s, true);
+        if let Some(n) = rp.note.as_deref() {
+            put(self, scene, n, 13.0, ink, f.width * 0.5, y0 - 26.0 * s, false);
+        }
     }
 
     /// The eco driving meter: a card at the bottom, left of the comfort meter (in the middle

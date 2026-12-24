@@ -23,6 +23,8 @@ mod eco;
 /// The ride comfort meter at the bottom of the screen (setting `g_meter`).
 mod g_meter;
 mod player_list;
+/// The replay of the last minute and of the crashes (settings `replay`, `replay_save`).
+mod replay;
 mod voice_chat;
 use omsi_platform::discord;
 use omsi_scene::check;
@@ -833,6 +835,8 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             charter: None,
             g_meter: Default::default(),
             crash_sound: Default::default(),
+            replay: Default::default(),
+            replay_view: None,
             eco: Default::default(),
             rain,
             cabin_air,

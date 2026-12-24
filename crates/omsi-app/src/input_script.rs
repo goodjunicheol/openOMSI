@@ -99,6 +99,10 @@ impl App {
             self.photo_key(code, pressed, repeat);
             return;
         }
+        // (edited build) the replay has all the keys while it plays; Ctrl+Shift+R starts it
+        if self.replay_key(code, pressed) {
+            return;
+        }
         if self.xr.vr_nav_edit.is_some() {
             self.vr_nav_edit_key(code, pressed, repeat);
             return;

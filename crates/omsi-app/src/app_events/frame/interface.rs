@@ -706,6 +706,7 @@ impl App {
         // (the steering cross and the notice anchor: before the renderer and the scene are borrowed)
         let steer_cross = self.steer_cross_point();
         let notice_rect = self.menus.navigator.as_ref().and_then(|n| n.screen_rect());
+        let replay_hud = self.replay_hud();
         self.refresh_perf_overlay();
         // (the pause menu is the launcher toolkit's, `frame_shell`, unless a headset shows it)
         let shell_menu = self.shell_takes_mouse();
@@ -1001,6 +1002,7 @@ impl App {
                     && self.player.is_some()
                     && self.menus.game_menu.is_none())
                 .then(|| self.session.eco.view()),
+                replay: replay_hud,
             };
             ui.draw_at(r, scene, &frame, dt, hud[0]);
         }

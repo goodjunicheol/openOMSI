@@ -9900,3 +9900,33 @@ _version: 2
   en: "Crash sound"
 "A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav":
   en: "A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav"
+"Replay":
+  en: "Replay"
+"Records the last minute of the drive (the bus and the traffic around it) to watch again from any camera: game menu, Replay, or Ctrl+Shift+R":
+  en: "Records the last minute of the drive (the bus and the traffic around it) to watch again from any camera: game menu, Replay, or Ctrl+Shift+R"
+"Save crash replays":
+  en: "Save crash replays"
+"A crash is saved with the 30 seconds before it and the 10 after, about a megabyte each; the 20 newest are kept in the Replays folder":
+  en: "A crash is saved with the 30 seconds before it and the 10 after, about a megabyte each; the 20 newest are kept in the Replays folder"
+"Crash replay saved (game menu: Replay)":
+  en: "Crash replay saved (game menu: Replay)"
+"Nothing recorded yet: drive a little first":
+  en: "Nothing recorded yet: drive a little first"
+"No saved crash replays on this map":
+  en: "No saved crash replays on this map"
+"This replay could not be read":
+  en: "This replay could not be read"
+"The last minute":
+  en: "The last minute"
+"Crash of {when}":
+  en: "Crash of {when}"
+"Saved crash":
+  en: "Saved crash"
+"REPLAY":
+  en: "REPLAY"
+"Playing":
+  en: "Playing"
+"Stopped":
+  en: "Stopped"
+"Space play/stop · arrows 5 s, speed · 1 2 3 camera · PgUp crashes · Esc back":
+  en: "Space play/stop · arrows 5 s, speed · 1 2 3 camera · PgUp crashes · Esc back"

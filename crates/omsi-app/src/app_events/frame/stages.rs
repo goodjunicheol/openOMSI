@@ -304,6 +304,7 @@ impl frame_stages::Host<WindowStage> for WindowFrame<'_> {
                 app.frame_pad_actions(analog, actions);
                 app.touch_frame(dt());
                 app.remote_input();
+                app.frame_replay(times.expect(NO_TIME).1);
             }
             PlayerTick => super::driving::player_step(
                 super::driving::PlayerStepCx::of(&mut app.parts()),
@@ -339,6 +340,7 @@ impl frame_stages::Host<WindowStage> for WindowFrame<'_> {
                     app.frame_g_meter(frame_step());
                     app.frame_eco(frame_step());
                     app.frame_crash_sound(frame_step());
+                    app.frame_replay_record(frame_step());
                 }
             }
             Integrations => app.frame_integrations(el, dt()),

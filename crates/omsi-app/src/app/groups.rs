@@ -693,6 +693,9 @@ pub(crate) struct SessionState {
     pub(crate) g_meter: crate::g_meter::GMeter,
     /// The crash sound's count of the bus's blows (see `crash_sound`).
     pub(crate) crash_sound: crate::crash_sound::CrashSound,
+    /// The replay's recorder, and the replay being played (see `replay`).
+    pub(crate) replay: crate::replay::Recorder,
+    pub(crate) replay_view: Option<crate::replay::Viewer>,
     /// The eco driving meter's record of the drive (see `eco`).
     pub(crate) eco: crate::eco::Eco,
     pub(crate) rain: rain::Rain,

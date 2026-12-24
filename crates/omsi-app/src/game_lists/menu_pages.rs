@@ -18,7 +18,7 @@ fn fullscreen_resolution_row(file: &serde_json::Value) -> Option<(String, String
     .filter(|_| cfg!(target_os = "macos"))
 }
 
-fn collision_rows(app: &App) -> [Option<(String, String)>; 9] {
+fn collision_rows(app: &App) -> [Option<(String, String)>; 11] {
     let s = &app.settings;
     [
         switch_row(app, "coll_objects", "Collisions with objects", "Enables/disables collisions with objects such as buildings, streetlights, etc."),
@@ -29,6 +29,8 @@ fn collision_rows(app: &App) -> [Option<(String, String)>; 9] {
         switch_row(app, "damage_steering", "Steering damage", "A hard blow at the front makes the steering pull to one side, turn slower and less far, and jam when it is wrecked, until the bus is repaired").filter(|_| s.realistic_damage),
         switch_row(app, "damage_engine", "Engine damage", "A blow near the engine makes it smoke black, stumble and lose power, and give no drive once it is wrecked, until the bus is repaired").filter(|_| s.realistic_damage),
         switch_row(app, "crash_sound", "Crash sound", "A bang when the bus hits something, louder and heavier the harder the blow. Your own sounds replace it: Sounds/openOMSI/crash_light.wav, crash.wav and crash_heavy.wav"),
+        switch_row(app, "replay", "Replay", "Records the last minute of the drive (the bus and the traffic around it) to watch again from any camera: game menu, Replay, or Ctrl+Shift+R"),
+        switch_row(app, "replay_save", "Save crash replays", "A crash is saved with the 30 seconds before it and the 10 after, about a megabyte each; the 20 newest are kept in the Replays folder").filter(|_| s.replay),
         switch_row(app, "collision_pedestrians", "Collisions with people", "Enables/disables knocking down people"),
     ]
 }

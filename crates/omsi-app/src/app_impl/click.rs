@@ -6,6 +6,10 @@ use super::*;
 
 impl App {
     pub(super) fn left_now(&mut self, pressed: bool) {
+        // (the replay: the bus is a picture of what was, its switches are not worked)
+        if self.replay_on() {
+            return;
+        }
         if self.xr.vr_nav_edit.is_some() {
             return;
         }

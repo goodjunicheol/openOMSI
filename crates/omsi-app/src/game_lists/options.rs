@@ -672,6 +672,8 @@ pub(super) fn toggle_now(app: &App, id: &str) -> Option<bool> {
         "trip_summary" => s.trip_summary,
         "g_meter" => s.g_meter,
         "crash_sound" => s.crash_sound,
+        "replay" => s.replay,
+        "replay_save" => s.replay_save,
         "eco_meter" => s.eco_meter,
         "sim_thread" => s.sim_thread,
         "full_tank" => s.full_tank,
@@ -971,6 +973,14 @@ fn toggle_set_gameplay(
         "crash_sound" => {
             app.settings.crash_sound = on;
             Some(("crash_sound", bit))
+        }
+        "replay" => {
+            app.settings.replay = on;
+            Some(("replay", bit))
+        }
+        "replay_save" => {
+            app.settings.replay_save = on;
+            Some(("replay_save", bit))
         }
         "eco_meter" => {
             app.settings.eco_meter = on;

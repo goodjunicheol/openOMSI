@@ -94,6 +94,7 @@ pub(crate) fn rail_icon(id: &str) -> &'static str {
         "controls" => "sports_esports",
         "camera" => "videocam",
         "photo" | "shot" => "photo_camera",
+        "replay" => "replay",
         "vehicle" => "airport_shuttle",
         "world" => "partly_cloudy_day",
         "map" => "map",
