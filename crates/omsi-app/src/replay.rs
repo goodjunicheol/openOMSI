@@ -456,6 +456,8 @@ struct Live {
     bus: Pose,
     bus_trailers: Vec<Pose>,
     cars: Vec<(u64, Pose, Vec<Pose>)>,
+    /// The cars the traffic drew then (`ai_visuals`: in the camera's view at the time).
+    seen: Vec<(u64, bool)>,
 }
 
 /// What can be played: the live minute, or a saved crash of this map.
@@ -650,7 +652,40 @@ impl crate::App {
                         .collect()
                 })
                 .unwrap_or_default(),
+            seen: self
+                .session
+                .traffic
+                .as_ref()
+                .map(|t| {
+                    t.sim
+                        .cars
+                        .iter()
+                        .map(|c| (c.id, c.vehicle.ai_visuals))
+                        .collect()
+                })
+                .unwrap_or_default(),
         };
+        {
+            let recorded: usize = clip.snaps.iter().map(|s| s.cars.len()).max().unwrap_or(0);
+            let ids: std::collections::HashSet<u64> = clip
+                .snaps
+                .iter()
+                .flat_map(|s| s.cars.iter().map(|c| c.id))
+                .collect();
+            let still = live_state
+                .cars
+                .iter()
+                .filter(|c| ids.contains(&c.0))
+                .count();
+            log::info!(
+                "replay: {:.1} s, {} records, up to {} cars in one, {} of the {} cars there now are in it",
+                clip.len(),
+                clip.snaps.len(),
+                recorded,
+                still,
+                live_state.cars.len()
+            );
+        }
         // (a crash: start a few seconds before it)
         let at = clip
             .crashes
@@ -685,6 +720,9 @@ impl crate::App {
             for c in t.sim.cars.iter_mut() {
                 if let Some((_, pose, trailers)) = v.live.cars.iter().find(|x| x.0 == c.id) {
                     put(&mut c.vehicle, pose, trailers);
+                }
+                if let Some((_, seen)) = v.live.seen.iter().find(|x| x.0 == c.id) {
+                    c.vehicle.ai_visuals = *seen;
                 }
             }
         }
@@ -762,7 +800,13 @@ impl crate::App {
             t.sim.frame_alpha = 1.0;
             for c in t.sim.cars.iter_mut() {
                 match s.cars.binary_search_by_key(&c.id, |d| d.id) {
-                    Ok(j) => put(&mut c.vehicle, &s.cars[j].body, &s.cars[j].trailers),
+                    Ok(j) => {
+                        put(&mut c.vehicle, &s.cars[j].body, &s.cars[j].trailers);
+                        // (the traffic only draws what its camera saw when it last stepped -
+                        // the one of the live game, not the replay's: every car of the
+                        // replay is drawn)
+                        c.vehicle.ai_visuals = true;
+                    }
                     // (not there then: out of sight, under the world, till the replay ends)
                     Err(_) => {
                         if let Some((_, pose, trailers)) = v.live.cars.iter().find(|x| x.0 == c.id)
@@ -771,6 +815,7 @@ impl crate::App {
                             let tr: Vec<Pose> = trailers.iter().map(down).collect();
                             put(&mut c.vehicle, &down(pose), &tr);
                         }
+                        c.vehicle.ai_visuals = false;
                     }
                 }
             }
