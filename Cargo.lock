@@ -3595,6 +3595,7 @@ dependencies = [
  "omsi-geometry",
  "omsi-guard",
  "omsi-input",
+ "omsi-job",
  "omsi-lan",
  "omsi-launcher-api",
  "omsi-launcher-core",
@@ -3683,6 +3684,7 @@ dependencies = [
  "log",
  "omsi-cfg",
  "omsi-content",
+ "omsi-job",
  "omsi-sim",
  "serde_json",
  "windows",
@@ -3817,6 +3819,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "omsi-job"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "omsi-lan"
 version = "0.1.0"
 dependencies = [
@@ -3879,6 +3889,7 @@ dependencies = [
  "mlua",
  "omsi-cfg",
  "omsi-content",
+ "omsi-job",
  "omsi-map",
  "omsi-model",
  "omsi-net",

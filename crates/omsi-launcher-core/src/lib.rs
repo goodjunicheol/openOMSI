@@ -12,6 +12,7 @@
 pub mod ai_lists;
 pub mod crash;
 pub mod depot;
+pub mod job;
 mod file_dialog;
 mod game_setting_options;
 mod graphics_profile_transfer;

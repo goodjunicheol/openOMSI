@@ -1,0 +1,10 @@
+[package]
+name = "omsi-job"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The driver job mode: bus companies, employment, shifts and their pay, shared by the launcher and the game"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

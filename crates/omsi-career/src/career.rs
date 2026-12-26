@@ -78,6 +78,8 @@ pub struct Career {
     /// Metres driven in each bus (manufacturer and type, as the personnel file's
     /// `[perbusinfo]` names it) that `save` has not put into the file yet.
     bus_metres: Vec<(String, f64)>,
+    /// The driver job's shift this game was started for (`--job`); none in the ordinary mode.
+    pub job: Option<omsi_job::Run>,
 }
 
 /// A jolt as it happened (Lua plugins' `jolt` event): the smoothed accelerations along and
@@ -157,6 +159,7 @@ impl Default for Career {
             jolts: Vec::new(),
             trip: None,
             bus_metres: Vec::new(),
+            job: None,
         }
     }
 }
@@ -401,6 +404,46 @@ impl Career {
             other.stepped_in,
         ];
         self.trip = other.trip.take();
+        self.job = other.job.take();
+        let now = self.job_counts();
+        if let Some(j) = self.job.as_mut() {
+            j.rebase(other.job_counts(), now);
+        }
+    }
+
+    fn job_counts(&self) -> omsi_job::Counts {
+        omsi_job::Counts {
+            stops: self.stops[0],
+            early: self.stops[1],
+            late: self.stops[2],
+            crashes: self.crashes[0],
+            heavy: self.crashes[3],
+            hurt: self.crashes[1],
+        }
+    }
+
+    /// A trip of the duty ended with these ratings (driving, comfort): its line in the job's
+    /// log and whether the shift is over, when this game drives a shift that has the trip.
+    pub fn job_trip_ended(
+        &mut self,
+        line: &str,
+        tour: &str,
+        dep: f64,
+        how: &str,
+        rated: [f64; 2],
+    ) -> Option<(omsi_job::Record, bool)> {
+        let now = self.job_counts();
+        match self
+            .job
+            .as_mut()?
+            .trip_ended(line, tour, dep, how, rated, now)?
+        {
+            Ok(r) => Some(r),
+            Err(e) => {
+                log::error!("driver job: the trip could not be written: {e}");
+                None
+            }
+        }
     }
 
     /// The trip run `run` ended: its driving, comfort and ticket selling (per cent, as the

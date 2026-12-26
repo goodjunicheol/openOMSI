@@ -17,6 +17,7 @@ export const S = {
   choice: null,
   favourites: [],
   depot: null,
+  job: null,
   depotSel: null,
   depotGroups: [],
   depotGroup: remembered('depot-group', ''),

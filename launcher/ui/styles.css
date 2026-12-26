@@ -910,6 +910,12 @@ table.table { width: 100%; border-collapse: collapse; }
 .stat b { display: block; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .stat span { color: var(--muted); font-size: 12.5px; }
 
+/* --- the driver job ------------------------------------------------------------------------- */
+.job-list { display: flex; flex-direction: column; gap: 8px; }
+.job-company { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.job-badges { gap: 4px; margin: 6px 0; }
+.job-lines { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+
 /* --- the depot: the player's own buses ----------------------------------------------------- */
 .depot { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
 .depot-side { position: sticky; top: 0; gap: 10px; }

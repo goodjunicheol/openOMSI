@@ -653,6 +653,8 @@ export async function duty(extra = {}) {
     situation: null,
     depot: depotBusOf(c)?.id || null,
     charter: charterOf(c),
+    // (a shift of the driver job: only its own page starts one)
+    job: null,
     ...extra,
   };
 }

@@ -964,6 +964,7 @@ impl State {
             depot: None,
             // (the charter trip is the web launcher's: this window has no map to pick on)
             charter: None,
+            job: None,
         }
     }
 

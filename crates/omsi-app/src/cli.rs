@@ -96,6 +96,10 @@ pub(crate) struct Args {
     pub(crate) charter_to: Option<String>,
     #[arg(long = "charter-size")]
     pub(crate) charter_size: Option<u32>,
+    /// The driver job's shift this game drives (its id in `job.json`, from the launcher's
+    /// Driver job page): its trips are rated and paid. Without it the game is the ordinary one.
+    #[arg(long)]
+    pub(crate) job: Option<String>,
     /// Control preset: `simple` (W/S/A/D and Up/Down drive, Left/Right switch the interior
     /// camera as in OMSI; the default), `wasd`,
     /// `arrows` (leaves W, S and D to the jobs `Inputs/keyboard.cfg` gives them - wipers,

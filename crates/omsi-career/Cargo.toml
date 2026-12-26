@@ -8,6 +8,7 @@ description = "openOMSI's driver record: the personnel file's career (ratings, s
 [dependencies]
 omsi-cfg = { path = "../omsi-cfg" }
 omsi-content = { path = "../omsi-content" }
+omsi-job = { path = "../omsi-job" }
 omsi-sim = { path = "../omsi-sim" }
 glam.workspace = true
 log.workspace = true

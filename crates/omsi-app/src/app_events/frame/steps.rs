@@ -502,6 +502,31 @@ pub(crate) fn career_from_humans(career: &mut career::Career, h: &humans::Humans
     career.ticket_points = h.ticket_points as i32;
 }
 
+/// What the driver job's log says of a trip, for the screen.
+fn job_note(r: &omsi_job::Record, last: bool) -> String {
+    let mut text = omsi_ui::i18n::tr_fill(
+        "Trip pay {pay}, score {score}",
+        &[
+            ("{pay}", &r.pay.to_string()),
+            ("{score}", &r.score.to_string()),
+        ],
+    );
+    if r.penalty > 0 {
+        text.push_str(", ");
+        text.push_str(&omsi_ui::i18n::tr_fill(
+            "penalty points +{n}",
+            &[("{n}", &r.penalty.to_string())],
+        ));
+    }
+    if last {
+        text.push_str(". ");
+        text.push_str(&omsi_ui::tr(
+            "That was the shift's last trip. Sign off in the launcher.",
+        ));
+    }
+    text
+}
+
 /// The player's duty at `time`: a stop picked on the bus's HTML display, the stops served
 /// (the personnel file, the journey's log), a change of trip typed into the IBIS, the
 /// driver's timetable paper.
@@ -587,6 +612,20 @@ pub(crate) fn duty_step(
     // the trip over, rated before the next one starts its ratings afresh (none for a
     // trip the bus was never driven on: a duty taken at its last stop)
     let rated = ended.as_ref().and_then(|f| career.trip_ended(f.run));
+    if let (Some(f), Some([driving, comfort, _])) = (ended.as_ref(), rated) {
+        if let Some(t) = d.trips.get(f.index) {
+            let paid = career.job_trip_ended(
+                &d.line,
+                &d.tour,
+                t.departure,
+                f.how.as_str(),
+                [driving, comfort],
+            );
+            if let Some((r, last)) = paid {
+                note = Some(job_note(&r, last));
+            }
+        }
+    }
     // (the trip's summary, for the game to show)
     if let (Some(f), Some(j)) = (ended.as_ref(), journey.as_mut()) {
         let (passengers, tickets_asked) = career.trip_people(f.run).unwrap_or_default();

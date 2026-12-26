@@ -1469,6 +1469,29 @@ fn a_charter_on_a_free_drive_reaches_the_game_and_none_on_a_duty() {
 }
 
 #[test]
+fn only_a_job_shift_tells_the_game_of_it() {
+    let d = Duty {
+        map: "maps/x/global.cfg".into(),
+        bus: "Vehicles/x.bus".into(),
+        time: "09:00".into(),
+        line: Some("14".into()),
+        ..Default::default()
+    };
+    let job = |d: &Duty| {
+        duty_args_for_root(d, Path::new("test-omsi"))
+            .unwrap()
+            .into_iter()
+            .find(|x| x.starts_with("--job"))
+    };
+    assert_eq!(job(&d), None);
+    let d = Duty {
+        job: Some("6f3a".into()),
+        ..d
+    };
+    assert_eq!(job(&d).as_deref(), Some("--job=6f3a"));
+}
+
+#[test]
 fn metar_sun_sync_survives_saving_settings() {
     let mut values = settings_from_text(None);
     assert_eq!(values["metar_sun_sync"], json!(false));

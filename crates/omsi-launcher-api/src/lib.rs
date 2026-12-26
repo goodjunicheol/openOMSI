@@ -692,6 +692,12 @@ fn notes_save(key: String, text: String) -> Answer {
     Ok(json!(true))
 }
 
+// --- the driver job (`job.json`): companies, the employment and the shift under way ------
+
+fn job_answer(r: anyhow::Result<Value>) -> Answer {
+    r.map_err(err)
+}
+
 // --- the player's depot (`depot.json`): buses of their own that keep their wear ---------
 
 /// The depots and their buses, each bus with what its last session left: odometer, fuel,
@@ -1275,6 +1281,14 @@ fn answer(cmd: &str, args: &Value, p: &dyn Platform) -> Answer {
         "public_servers" => public_servers(),
         "choice_save" => choice_save(arg::<Value>(args, "choice")?),
         "favourites_save" => favourites_save(arg::<Vec<String>>(args, "list")?),
+        "job_get" => job_answer(core::job::view()),
+        "job_company_save" => job_answer(core::job::save_company(arg(args, "company")?)),
+        "job_company_remove" => job_answer(core::job::remove_company(&arg::<String>(args, "id")?)),
+        "job_join" => job_answer(core::job::join(&arg::<String>(args, "id")?)),
+        "job_leave" => job_answer(core::job::leave()),
+        "job_rest" => job_answer(core::job::rest(&arg::<String>(args, "date")?)),
+        "job_shift_start" => job_answer(core::job::start_shift(arg(args, "shift")?)),
+        "job_shift_end" => job_answer(core::job::end_shift()),
         "depot_get" => depot_get(),
         "depot_add" => depot_add(
             arg::<String>(args, "bus")?,

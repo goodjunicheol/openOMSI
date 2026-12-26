@@ -78,6 +78,9 @@ pub struct Duty {
     /// A charter trip on a free drive: a group picked up at one place and taken to another.
     #[serde(default)]
     pub charter: Option<Charter>,
+    /// The driver job's shift driven (none: the ordinary mode, see [`job`]).
+    #[serde(default)]
+    pub job: Option<String>,
 }
 
 /// A charter trip's two places (world metres, as the route map gives them, with a name: a
@@ -289,6 +292,9 @@ pub(crate) fn duty_args_with_settings(d: &Duty, root: &Path, st: &Value) -> Resu
     }
     if d.on_foot.unwrap_or(false) {
         a.push("--on-foot".into());
+    }
+    if let Some(id) = d.job.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+        a.push(format!("--job={id}"));
     }
     // (a charter only on a free drive: a duty has its own passengers and route)
     if let Some(c) = d

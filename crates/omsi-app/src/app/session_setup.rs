@@ -154,6 +154,19 @@ impl SessionSetup {
         if let Some(d) = args.driver.as_deref() {
             self.career = career::Career::load(&args.root, d);
         }
+        if let Some(id) = args.job.as_deref() {
+            self.career.job = omsi_cfg::folders::user_dir()
+                .and_then(|dir| omsi_job::Run::open(&dir, id));
+            match self.career.job.as_ref() {
+                Some(j) => log::info!(
+                    "driver job: shift {id}, line {} tour {}, {} trips",
+                    j.shift().line,
+                    j.shift().tour,
+                    j.shift().trips.len()
+                ),
+                None => log::warn!("driver job: there is no shift {id} under way"),
+            }
+        }
         // (and a player who joins another's game sees the host's people)
         if args.passengers || args.lan_join.is_some() {
             let mut h = humans::Humans::new(&args.root, &mut self.people_view);

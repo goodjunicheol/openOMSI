@@ -9930,3 +9930,159 @@ _version: 2
   en: "Stopped"
 "Space play/stop · arrows 5 s, speed · 1 2 3 camera · PgUp crashes · Esc back":
   en: "Space play/stop · arrows 5 s, speed · 1 2 3 camera · PgUp crashes · Esc back"
+"Driver job":
+  en: "Driver job"
+"Drive the next trip":
+  en: "Drive the next trip"
+"Sign off":
+  en: "Sign off"
+"Sign off early":
+  en: "Sign off early"
+"Signed off early":
+  en: "Signed off early"
+"Signed off. Earned today: {pay}":
+  en: "Signed off. Earned today: {pay}"
+"{n} trips are not driven. Leaving now costs 3 penalty points.":
+  en: "{n} trips are not driven. Leaving now costs 3 penalty points."
+"Too many penalty points: {name} dismissed you.":
+  en: "Too many penalty points: {name} dismissed you."
+"{n} won":
+  en: "{n} won"
+"Company":
+  en: "Company"
+"Companies":
+  en: "Companies"
+"New company":
+  en: "New company"
+"Edit the company":
+  en: "Edit the company"
+"Delete the company":
+  en: "Delete the company"
+"Company name":
+  en: "Company name"
+"Career points to apply":
+  en: "Career points to apply"
+"Hourly wage":
+  en: "Hourly wage"
+"Pay per trip":
+  en: "Pay per trip"
+"Company bus":
+  en: "Company bus"
+"Use this bus":
+  en: "Use this bus"
+"The bus chosen under Drive":
+  en: "The bus chosen under Drive"
+"Lines ({n} chosen)":
+  en: "Lines ({n} chosen)"
+"Search lines":
+  en: "Search lines"
+"Choose all":
+  en: "Choose all"
+"No lines found":
+  en: "No lines found"
+"Your company":
+  en: "Your company"
+"You were dismissed here":
+  en: "You were dismissed here"
+"{n} career points short":
+  en: "{n} career points short"
+"{name} is deleted. What you earned there stays.":
+  en: "{name} is deleted. What you earned there stays."
+"Join the company":
+  en: "Join the company"
+"You start at {name} as a trainee.":
+  en: "You start at {name} as a trainee."
+"No company runs on this map yet.":
+  en: "No company runs on this map yet."
+"Share the lines among companies":
+  en: "Share the lines among companies"
+"Bus company {n}":
+  en: "Bus company {n}"
+"Shift today":
+  en: "Shift today"
+"Switch off the real time and the real date in the settings: a shift has its own day and time.":
+  en: "Switch off the real time and the real date in the settings: a shift has its own day and time."
+"Short (2 trips)":
+  en: "Short (2 trips)"
+"Normal (4 trips)":
+  en: "Normal (4 trips)"
+"Whole tour":
+  en: "Whole tour"
+"Shifts to choose from":
+  en: "Shifts to choose from"
+"Day off":
+  en: "Day off"
+"Go on to the next day":
+  en: "Go on to the next day"
+"The company runs no line on this day.":
+  en: "The company runs no line on this day."
+"Take this shift":
+  en: "Take this shift"
+"Work log":
+  en: "Work log"
+"Finished":
+  en: "Finished"
+"Skipped":
+  en: "Skipped"
+"Given up":
+  en: "Given up"
+"Result":
+  en: "Result"
+"Score":
+  en: "Score"
+"Pay":
+  en: "Pay"
+"Penalty points":
+  en: "Penalty points"
+"Rank":
+  en: "Rank"
+"Total pay":
+  en: "Total pay"
+"Career points":
+  en: "Career points"
+"Average score":
+  en: "Average score"
+"Leave the company":
+  en: "Leave the company"
+"Your rank at {name} is lost. Your career points and pay stay.":
+  en: "Your rank at {name} is lost. Your career points and pay stay."
+"{n} more trips to the next rank":
+  en: "{n} more trips to the next rank"
+"Trainee":
+  en: "Trainee"
+"Senior driver":
+  en: "Senior driver"
+"Master driver":
+  en: "Master driver"
+"The company needs a name.":
+  en: "The company needs a name."
+"Choose at least one line for the company.":
+  en: "Choose at least one line for the company."
+"Leave the company before you delete it.":
+  en: "Leave the company before you delete it."
+"You already work for a company.":
+  en: "You already work for a company."
+"There is no such company.":
+  en: "There is no such company."
+"This company dismissed you and does not take you back.":
+  en: "This company dismissed you and does not take you back."
+"You do not have enough career points for this company.":
+  en: "You do not have enough career points for this company."
+"Finish the shift first.":
+  en: "Finish the shift first."
+"You work for no company.":
+  en: "You work for no company."
+"The company does not run this line.":
+  en: "The company does not run this line."
+"The shift has no trips.":
+  en: "The shift has no trips."
+"There is no shift.":
+  en: "There is no shift."
+"Trip pay {pay}, score {score}":
+  en: "Trip pay {pay}, score {score}"
+"penalty points +{n}":
+  en: "penalty points +{n}"
+"That was the shift's last trip. Sign off in the launcher.":
+  en: "That was the shift's last trip. Sign off in the launcher."
+"Regular driver":
+  en: "Regular driver"
