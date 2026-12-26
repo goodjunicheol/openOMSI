@@ -17,11 +17,16 @@ fn shown(jobs: &Jobs, log: &[Record]) -> Value {
         "companies": jobs.companies,
         "employed": jobs.employed,
         "shift": jobs.shift,
+        "attendance": jobs.attendance.is_some(),
         "driven": jobs.shift.as_ref().map(|s| s.driven(log)),
         "past": jobs.past,
         "days": jobs.days,
         "standing": Standing::of(jobs, log),
-        "recent": log.iter().rev().take(RECENT).collect::<Vec<_>>(),
+        "recent": log
+            .iter()
+            .rev()
+            .filter(|r| r.is_trip() || r.how == "left")
+            .take(RECENT).collect::<Vec<_>>(),
     })
 }
 
@@ -32,14 +37,34 @@ fn say(e: &'static str) -> anyhow::Error {
 fn change(dir: &Path, f: impl FnOnce(&mut Jobs, &[Record]) -> Result<()>) -> Result<Value> {
     let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let mut jobs = omsi_job::load(dir)?;
+    jobs.settle(&omsi_job::read_log(dir), now_secs());
     f(&mut jobs, &omsi_job::read_log(dir))?;
     omsi_job::save(dir, &jobs)?;
     Ok(shown(&jobs, &omsi_job::read_log(dir)))
 }
 
+/// (`dismissed` in the answer: what was signed off in the building ended the job)
 pub fn view() -> Result<Value> {
-    let dir = crate::data_dir();
-    Ok(shown(&omsi_job::load(&dir)?, &omsi_job::read_log(&dir)))
+    view_in(&crate::data_dir())
+}
+
+fn view_in(dir: &Path) -> Result<Value> {
+    let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut jobs = omsi_job::load(dir)?;
+    let log = omsi_job::read_log(dir);
+    let (changed, out) = jobs.settle(&log, now_secs());
+    if changed {
+        omsi_job::save(dir, &jobs)?;
+    }
+    let mut v = shown(&jobs, &log);
+    v["dismissed"] = json!(out == Some(true));
+    Ok(v)
+}
+
+pub fn attend(offers: Vec<Shift>) -> Result<Value> {
+    change(&crate::data_dir(), |j, log| {
+        j.attend(offers, log, now_secs()).map_err(say)
+    })
 }
 
 pub fn save_company(c: Company) -> Result<Value> {

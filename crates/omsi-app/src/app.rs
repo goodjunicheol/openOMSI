@@ -815,6 +815,9 @@ impl App {
         if self.session.charter.is_none() {
             self.session.charter = crate::charter::Charter::from_args(&self.args);
         }
+        if self.session.office.is_none() {
+            self.session.office = crate::office::Office::from_args(&self.args);
+        }
         let mut setup = session_setup::SessionSetup::take(self);
         let lan_seed = self.net.lan.as_ref().map(lan::population_seed);
         setup.prepare(&self.args, &self.settings, &world, camera, renderer, scene, lan_seed, |_| true);

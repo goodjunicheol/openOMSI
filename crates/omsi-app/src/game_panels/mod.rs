@@ -27,6 +27,7 @@ pub(crate) mod remove_car;
 pub(crate) mod setvar_editor;
 pub(crate) mod trip_summary;
 pub(crate) mod charter_panel;
+mod dispatch_panel;
 pub(crate) mod view_editor;
 
 /// The panels' owner in their `UiState` (there is no other).
@@ -49,6 +50,8 @@ pub(crate) struct GamePanels {
     pub(crate) quick: Option<quick_menu::QuickMenu>,
     pub(crate) trip: Option<trip_summary::TripPanel>,
     pub(crate) charter: Option<charter_panel::CharterPanel>,
+    /// The dispatcher's counter is open (see `office`).
+    pub(crate) dispatch: bool,
     pub(crate) dest: Option<dest_form::DestForm>,
     pub(crate) multiplayer: Option<multiplayer::Multiplayer>,
     pub(crate) view: Option<view_editor::ViewEditor>,
@@ -71,6 +74,7 @@ impl GamePanels {
             || self.quick.is_some()
             || self.trip.is_some()
             || self.charter.is_some()
+            || self.dispatch
             || self.dest.is_some()
             || self.view.is_some()
             || self.radio.is_some()
@@ -275,6 +279,7 @@ impl crate::App {
                 "quick" => quick_menu::click(self, el),
                 "trip" => trip_summary::click(self, el),
                 "charter" => charter_panel::click(self, el),
+                "dispatch" => dispatch_panel::click(self, el),
                 "dest" => dest_form::click(self, el),
                 "multiplayer" => multiplayer::click(self, el),
                 "view" => view_editor::click(self, el),
@@ -351,6 +356,12 @@ impl crate::App {
                     .charter
                     .as_ref()
                     .map(|c| c.panel(pal)),
+            ),
+            (
+                "dispatch",
+                (self.menus.game_panels.dispatch)
+                    .then(|| dispatch_panel::panel(self, pal))
+                    .flatten(),
             ),
             (
                 "dest",
@@ -612,6 +623,7 @@ impl crate::App {
             || gp.radio.take().is_some()
             || gp.remote.take().is_some()
             || gp.setvars.take().is_some()
+            || std::mem::take(&mut gp.dispatch)
         {
             return true;
         }

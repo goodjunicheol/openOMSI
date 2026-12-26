@@ -333,6 +333,8 @@ pub(crate) struct GfxState {
     pub(crate) plugin_cables: omsi_scene::plugin_cables::PluginCables,
     /// The plugins' own meshes in the world (`omsi.mesh`).
     pub(crate) plugin_meshes: omsi_scene::plugin_meshes::PluginMeshes,
+    /// The bus company's building (see `office`).
+    pub(crate) office_meshes: omsi_scene::plugin_meshes::PluginMeshes,
     /// Frames the window was hidden for (they are not drawn).
     pub(crate) hidden_frames: u32,
     /// Stand-in for the window's frame while the window is hidden (OMSI_RENDER_OCCLUDED).
@@ -689,6 +691,8 @@ pub(crate) struct SessionState {
     pub(crate) duty_places: bool,
     /// The charter trip of a free drive, while there is one (see `charter`).
     pub(crate) charter: Option<crate::charter::Charter>,
+    /// The driver job's building, when the drive began there (see `office`).
+    pub(crate) office: Option<crate::office::Office>,
     /// The ride comfort meter's readings (see `g_meter`).
     pub(crate) g_meter: crate::g_meter::GMeter,
     /// The crash sound's count of the bus's blows (see `crash_sound`).

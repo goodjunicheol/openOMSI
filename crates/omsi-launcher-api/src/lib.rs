@@ -1287,6 +1287,7 @@ fn answer(cmd: &str, args: &Value, p: &dyn Platform) -> Answer {
         "job_join" => job_answer(core::job::join(&arg::<String>(args, "id")?)),
         "job_leave" => job_answer(core::job::leave()),
         "job_rest" => job_answer(core::job::rest(&arg::<String>(args, "date")?)),
+        "job_attend" => job_answer(core::job::attend(arg(args, "offers")?)),
         "job_shift_start" => job_answer(core::job::start_shift(arg(args, "shift")?)),
         "job_shift_end" => job_answer(core::job::end_shift()),
         "depot_get" => depot_get(),

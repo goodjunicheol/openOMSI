@@ -72,6 +72,7 @@ fn reboarding_restores_the_look_but_a_new_bus_starts_fresh() {
             pumping: &mut app.session.pumping,
         };
         let mut people = crate::app::PeoplePart {
+            office: &mut None,
             humans: &mut app.session.humans,
             humans_populate_t: &mut app.session.humans_populate_t,
             on_foot: &mut app.session.on_foot,
@@ -108,6 +109,7 @@ fn reboarding_restores_the_look_but_a_new_bus_starts_fresh() {
             pumping: &mut app.session.pumping,
         };
         let mut people = crate::app::PeoplePart {
+            office: &mut None,
             humans: &mut app.session.humans,
             humans_populate_t: &mut app.session.humans_populate_t,
             on_foot: &mut app.session.on_foot,

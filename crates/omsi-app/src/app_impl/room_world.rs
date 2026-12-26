@@ -179,6 +179,7 @@ impl App {
         self.session.duty = None;
         self.session.duty_places = false;
         self.session.on_foot = None;
+        self.session.office = None;
         self.session.safe_pose = None;
         self.session.journey = None;
         self.session.pumping = None;

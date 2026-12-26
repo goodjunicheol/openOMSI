@@ -521,7 +521,7 @@ fn job_note(r: &omsi_job::Record, last: bool) -> String {
     if last {
         text.push_str(". ");
         text.push_str(&omsi_ui::tr(
-            "That was the shift's last trip. Sign off in the launcher.",
+            "That was the shift's last trip. Sign off at the company or in the launcher.",
         ));
     }
     text

@@ -53,3 +53,17 @@ pub(super) fn settle_on_ground(f: &mut OnFoot, w: &crate::scene::World, net: Opt
         None => {}
     }
 }
+
+/// The feet on a floor the game put down itself (`office`) at height `floor`: a step too high
+/// is not taken, a jump comes down on it.
+pub(super) fn settle_on_floor(f: &mut OnFoot, floor: f64, next: &mut DVec2) {
+    let feet = f.pos.z + f.lift;
+    if floor - feet > STEP {
+        *next = f.pos.truncate();
+        f.vel *= 0.3;
+        return;
+    }
+    f.footing = Some(floor);
+    f.lift = if f.grounded() && feet - floor < 0.4 { 0.0 } else { (feet - floor).max(0.0) };
+    f.pos.z = floor;
+}

@@ -96,6 +96,7 @@ pub(crate) struct PeoplePart<'p> {
     pub(crate) humans: &'p mut Option<humans::Humans>,
     pub(crate) humans_populate_t: &'p mut f32,
     pub(crate) on_foot: &'p mut Option<crate::on_foot::OnFoot>,
+    pub(crate) office: &'p mut Option<crate::office::Office>,
 }
 
 /// `Group::Duty`: the duty, the career, the journey.
@@ -244,6 +245,7 @@ impl App {
             depot_base,
             depot_prev: _,
             charter: _,
+            office,
             g_meter: _,
             crash_sound: _,
             replay: _,
@@ -308,6 +310,7 @@ impl App {
                 humans,
                 humans_populate_t,
                 on_foot,
+                office,
             },
             duty: DutyPart {
                 duty,

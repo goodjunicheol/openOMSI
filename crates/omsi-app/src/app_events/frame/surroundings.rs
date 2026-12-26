@@ -278,6 +278,10 @@ pub(super) fn lights(mut cx: LightsCx, dt: f32, daylight: omsi_sim::Daylight, be
             }
             p.panto_fx.push_effects(scene);
         }
+        // the bus company's building's lamps
+        if let Some(o) = cx.people.office.as_ref() {
+            omsi_scene::plugin_meshes::push_lights(scene, o.lights().iter(), None);
+        }
         // the plugins' own lights (`omsi.light`)
         if let Some(hub) = cx.integrations.plugins.as_ref().map(|p| p.hub.clone()) {
             let v = hub.visuals.borrow();

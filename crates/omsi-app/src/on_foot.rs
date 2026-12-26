@@ -47,7 +47,7 @@ const KNEEL_WALK: f64 = 0.5;
 /// How near a door (m) G gets in.
 const DOOR_REACH: f64 = 3.2;
 /// The walker's radius against walls and vehicles (m).
-const RADIUS: f64 = 0.28;
+pub(crate) const RADIUS: f64 = 0.28;
 /// The highest step the feet take (m).
 const STEP: f64 = 0.45;
 /// The steepest ground walked up as ground, as a gradient (tan 50 degrees); anything
@@ -360,7 +360,7 @@ fn wrap(a: f64) -> f64 {
 const DOOR_OUT_REACH: f64 = 3.2;
 
 /// Push `p` (plan view) out of box `o` grown by `r`.
-fn push_out(p: DVec2, o: &Obb, r: f64) -> DVec2 {
+pub(crate) fn push_out(p: DVec2, o: &Obb, r: f64) -> DVec2 {
     let (s, c) = o.heading.sin_cos();
     let right = DVec2::new(c, -s);
     let fwd = DVec2::new(s, c);
@@ -992,6 +992,9 @@ impl App {
         let Some(f) = self.session.on_foot.as_ref() else {
             return;
         };
+        if self.at_counter() {
+            return self.open_dispatch();
+        }
         let Some(h) = self.session.humans.as_ref() else {
             return;
         };
@@ -1812,8 +1815,12 @@ fn walk_ground(cx: &OnFootCx, f: &mut OnFoot, dt64: f64) {
         let net = cx.traffic.traffic.as_ref().map(|t| &t.net);
         // (only at the crossing next to the step: a long fence with a gate at its far end
         // stays a wall along the rest of its length)
+        // (the bus company's building stands over whatever the map has there)
+        let office = cx.people.office.as_ref().and_then(|o| o.building());
+        let indoors = office.is_some_and(|b| b.covers(next));
         let mut boxes: Vec<Obb> = walls
             .into_iter()
+            .filter(|_| !indoors)
             .filter(|o| o.z0 < z + 1.6 + f.lift && o.z1 > z + 0.45 + f.lift)
             .filter(|o| {
                 let (s, c) = o.heading.sin_cos();
@@ -1831,6 +1838,13 @@ fn walk_ground(cx: &OnFootCx, f: &mut OnFoot, dt64: f64) {
                 })
             })
             .collect();
+        if let Some(b) = office {
+            boxes.extend(
+                b.walls()
+                    .iter()
+                    .filter(|o| o.z0 < z + 1.6 + f.lift && o.z1 > z + 0.45 + f.lift),
+            );
+        }
         boxes.extend(vehicle_boxes(
             next,
             20.0,
@@ -1844,7 +1858,10 @@ fn walk_ground(cx: &OnFootCx, f: &mut OnFoot, dt64: f64) {
                 next = push_out(next, o, RADIUS);
             }
         }
-        ground::settle_on_ground(f, w, net, z, &mut next);
+        match office.and_then(|b| b.floor_at(next)) {
+            Some(floor) => ground::settle_on_floor(f, floor, &mut next),
+            None => ground::settle_on_ground(f, w, net, z, &mut next),
+        }
     }
     f.pos.x = next.x;
     f.pos.y = next.y;
@@ -1864,7 +1881,14 @@ fn show_avatar(cx: &mut OnFootCx, f: &OnFoot) {
             vel: f.vel,
             lift: f.lift,
             seat: f.seat,
-            floor: f.inside.map(|_| f.pos.z).or(f.transit.map(|_| f.pos.z)),
+            floor: f
+                .inside
+                .map(|_| f.pos.z)
+                .or(f.transit.map(|_| f.pos.z))
+                .or_else(|| {
+                    let b = cx.people.office.as_ref()?.building()?;
+                    b.floor_at(f.pos.truncate())
+                }),
             aboard: f.inside,
         };
         h.avatar(AVATAR_KEY, w, cmd, f.kind);

@@ -655,6 +655,7 @@ export async function duty(extra = {}) {
     charter: charterOf(c),
     // (a shift of the driver job: only its own page starts one)
     job: null,
+    job_office: false,
     ...extra,
   };
 }

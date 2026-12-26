@@ -61,6 +61,11 @@ impl App {
             if let Some(t) = self.session.traffic.as_mut() {
                 t.sim.show_actual();
             }
+            if let Some(o) = self.session.office.as_mut() {
+                let view = &mut self.gfx.office_meshes;
+                view.sync_textures(|all| o.picture_changes(all), r, scene);
+                view.sync(|all| o.mesh_changes(all), None, r, scene);
+            }
             if let Some(hub) = self.integrations.plugins.as_ref().map(|p| p.hub.clone()) {
                 let changes = |all| {
                     hub.cables

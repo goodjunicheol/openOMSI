@@ -35,19 +35,49 @@ pub struct Run {
     pub(crate) shift: Shift,
     pub(crate) driven: Vec<bool>,
     pub(crate) base: Counts,
+    /// What its trips paid so far.
+    pub(crate) earned: i64,
 }
 
 impl Run {
     /// Shift `id`, when it is the one under way.
     pub fn open(dir: &Path, id: &str) -> Option<Run> {
         let shift = load(dir).ok()?.shift.filter(|s| s.id == id)?;
-        let driven = shift.driven(&read_log(dir));
-        Some(Run {
+        Some(Run::of(dir, shift))
+    }
+
+    /// `shift` as far as the log has it.
+    pub fn of(dir: &Path, shift: Shift) -> Run {
+        let log = read_log(dir);
+        Run {
             dir: dir.to_path_buf(),
+            driven: shift.driven(&log),
+            earned: log
+                .iter()
+                .filter(|r| r.shift == shift.id)
+                .map(|r| r.pay)
+                .sum(),
             shift,
-            driven,
             base: Counts::default(),
-        })
+        }
+    }
+
+    /// Trips count from the counters as they stand now (the shift was taken during a game).
+    pub fn counting_from(mut self, now: Counts) -> Run {
+        self.base = now;
+        self
+    }
+
+    /// Its trips driven, and all of them.
+    pub fn progress(&self) -> (usize, usize) {
+        (
+            self.driven.iter().filter(|d| **d).count(),
+            self.driven.len(),
+        )
+    }
+
+    pub fn earned(&self) -> i64 {
+        self.earned
     }
 
     pub fn shift(&self) -> &Shift {
@@ -91,6 +121,7 @@ impl Run {
             now_secs(),
         );
         self.driven[k] = true;
+        self.earned += r.pay;
         let last = !self.driven.contains(&false);
         Some(append(&self.dir, &r).map(|()| (r, last)))
     }

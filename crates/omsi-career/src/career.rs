@@ -411,7 +411,7 @@ impl Career {
         }
     }
 
-    fn job_counts(&self) -> omsi_job::Counts {
+    pub fn job_counts(&self) -> omsi_job::Counts {
         omsi_job::Counts {
             stops: self.stops[0],
             early: self.stops[1],

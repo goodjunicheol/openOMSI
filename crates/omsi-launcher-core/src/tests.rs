@@ -1489,6 +1489,12 @@ fn only_a_job_shift_tells_the_game_of_it() {
         ..d
     };
     assert_eq!(job(&d).as_deref(), Some("--job=6f3a"));
+    let d = Duty {
+        job: None,
+        job_office: true,
+        ..d
+    };
+    assert_eq!(job(&d).as_deref(), Some("--job-office"));
 }
 
 #[test]

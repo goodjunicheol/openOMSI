@@ -16,6 +16,7 @@ mod admin_panel;
 mod cab_wheel_shake;
 /// A charter trip on a free drive (`--charter-from` / `--charter-to`).
 mod charter;
+mod office;
 /// The bang of a crash (setting `crash_sound`).
 mod crash_sound;
 /// The eco driving meter at the bottom of the screen (setting `eco_meter`).
@@ -620,6 +621,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<server::ServerCfg>) ->
     // timetable go by the date); a joining player takes the host's date below
     season_phase::apply_season_date(&mut args);
     if args.export_glb.is_none() && args.lan_join.is_none() {
+        office::start_there(&mut args);
         place_on_duty(&mut args);
     }
     if server_cfg.is_none() && args.export_glb.is_none() {
@@ -714,6 +716,7 @@ pub(crate) fn make_app(mut args: Args, server_cfg: Option<server::ServerCfg>) ->
         if let Some(t) = lan.as_ref().and_then(lan::host_time_now) {
             args.time = t;
         }
+        office::start_there(&mut args);
         place_on_duty(&mut args);
     }
     if let Some(out) = args.export_glb.clone() {
@@ -804,6 +807,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             route_arrows: Default::default(),
             plugin_cables: Default::default(),
             plugin_meshes: Default::default(),
+            office_meshes: Default::default(),
             hidden_frames: 0,
             stand_in: None,
             sim_view: Default::default(),
@@ -833,6 +837,7 @@ fn assemble_app(args: Args, settings: settings::Settings) -> App {
             duty: None,
             duty_places: false,
             charter: None,
+            office: None,
             g_meter: Default::default(),
             crash_sound: Default::default(),
             replay: Default::default(),

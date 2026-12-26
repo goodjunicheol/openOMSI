@@ -81,6 +81,9 @@ pub struct Duty {
     /// The driver job's shift driven (none: the ordinary mode, see [`job`]).
     #[serde(default)]
     pub job: Option<String>,
+    /// The drive starts in the bus company's building, where a shift is taken.
+    #[serde(default)]
+    pub job_office: bool,
 }
 
 /// A charter trip's two places (world metres, as the route map gives them, with a name: a
@@ -295,6 +298,9 @@ pub(crate) fn duty_args_with_settings(d: &Duty, root: &Path, st: &Value) -> Resu
     }
     if let Some(id) = d.job.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
         a.push(format!("--job={id}"));
+    }
+    if d.job_office {
+        a.push("--job-office".into());
     }
     // (a charter only on a free drive: a duty has its own passengers and route)
     if let Some(c) = d

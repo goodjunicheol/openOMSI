@@ -5,6 +5,11 @@
 //! Two files in the settings folder: `job.json` (the companies, the employment and the shift
 //! under way), written by the launcher alone, and `job-log.jsonl` (a line for each trip
 //! driven), which the game adds to. So neither ever writes over the other's.
+//!
+//! A company with a place on the map (`Company::base`) can be gone to on foot: the launcher
+//! then only writes down the day's offers (`Attendance`), the driver takes one of them at the
+//! counter in the building, and signs off there. Both are lines of the log (`taken`,
+//! `signed_off`) that the launcher carries out when it next looks (`Jobs::settle`).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -46,6 +51,8 @@ pub struct Company {
     /// The company's bus and its livery (empty: the one picked on the Drive page).
     pub bus: String,
     pub paint: String,
+    /// Where its building stands (world metres); none: its shifts are taken in the launcher.
+    pub base: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -93,18 +100,28 @@ pub struct Shift {
     pub trip_pay: u32,
 }
 
+/// The day's shifts to choose from at the company's counter.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Attendance {
+    pub date: String,
+    pub offers: Vec<Shift>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Jobs {
     pub companies: Vec<Company>,
     pub employed: Option<Employment>,
     pub shift: Option<Shift>,
+    pub attendance: Option<Attendance>,
     pub past: Vec<Past>,
     /// The next working day of each company (`YYYY-MM-DD`).
     pub days: BTreeMap<String, String>,
 }
 
-/// One line of the log: a trip driven, or a shift left early (`how` = `left`).
+/// One line of the log: a trip driven, or what else became of a shift (`how`: `left` early,
+/// `taken` and `signed_off` at the company's counter).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Record {
@@ -127,6 +144,26 @@ pub struct Record {
     pub pay: i64,
     pub points: i32,
     pub penalty: i32,
+}
+
+impl Record {
+    pub fn is_trip(&self) -> bool {
+        matches!(self.how.as_str(), "arrived" | "skipped" | "given_up")
+    }
+
+    /// What the counter in the building writes: `how` is `taken` or `signed_off`.
+    pub fn at_counter(s: &Shift, how: &str, now: u64) -> Record {
+        Record {
+            time: now,
+            shift: s.id.clone(),
+            company: s.company.clone(),
+            date: s.date.clone(),
+            line: s.line.clone(),
+            tour: s.tour.clone(),
+            how: how.into(),
+            ..Default::default()
+        }
+    }
 }
 
 /// The ranks: trips driven for the company, the share of its wage, the shifts to choose from.
@@ -294,7 +331,7 @@ impl Shift {
     /// Which of its trips the log has.
     pub fn driven(&self, log: &[Record]) -> Vec<bool> {
         let mut out = vec![false; self.trips.len()];
-        for r in log.iter().filter(|r| r.shift == self.id && r.how != "left") {
+        for r in log.iter().filter(|r| r.shift == self.id && r.is_trip()) {
             if let Some(k) = self.trip_at(r.dep) {
                 out[k] = true;
             }
@@ -392,6 +429,7 @@ impl Jobs {
         let Some(e) = self.employed.take() else {
             return Err("You work for no company.");
         };
+        self.attendance = None;
         let name = self
             .company(&e.company)
             .map(|c| c.name.clone())
@@ -409,13 +447,8 @@ impl Jobs {
         Ok(())
     }
 
-    /// A shift taken: the company's own line, at the wage of the driver's rank.
-    pub fn start_shift(
-        &mut self,
-        mut s: Shift,
-        log: &[Record],
-        now: u64,
-    ) -> Result<(), &'static str> {
+    /// `s` as the company agrees to it: its own line, at the wage of the driver's rank.
+    fn agreed(&self, mut s: Shift, log: &[Record], id: String) -> Result<Shift, &'static str> {
         if self.shift.is_some() {
             return Err("Finish the shift first.");
         }
@@ -429,15 +462,70 @@ impl Jobs {
         if s.trips.is_empty() {
             return Err("The shift has no trips.");
         }
-        s.id = format!("{now:x}");
+        s.id = id;
         s.company = c.id.clone();
         s.map = c.map.clone();
         s.trip_pay = c.trip_pay;
         let rank = Standing::of(self, log).rank;
         s.wage = (c.wage as f64 * RANKS[rank].2).round() as u32;
-        self.days.insert(c.id.clone(), s.date.clone());
+        Ok(s)
+    }
+
+    fn begin(&mut self, s: Shift) {
+        self.days.insert(s.company.clone(), s.date.clone());
+        self.attendance = None;
         self.shift = Some(s);
+    }
+
+    /// A shift taken in the launcher.
+    pub fn start_shift(&mut self, s: Shift, log: &[Record], now: u64) -> Result<(), &'static str> {
+        let s = self.agreed(s, log, format!("{now:x}"))?;
+        self.begin(s);
         Ok(())
+    }
+
+    /// Off to the company's building, where one of `offers` can be taken.
+    pub fn attend(
+        &mut self,
+        offers: Vec<Shift>,
+        log: &[Record],
+        now: u64,
+    ) -> Result<(), &'static str> {
+        let offers = offers
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| self.agreed(s, log, format!("{now:x}-{i}")))
+            .collect::<Result<Vec<_>, _>>()?;
+        let first = offers.first().ok_or("The shift has no trips.")?;
+        self.attendance = Some(Attendance {
+            date: first.date.clone(),
+            offers,
+        });
+        Ok(())
+    }
+
+    /// What was done at the counter since the launcher last looked: a shift taken, a shift
+    /// signed off (then whether the company let the driver go).
+    pub fn settle(&mut self, log: &[Record], now: u64) -> (bool, Option<bool>) {
+        let has = |id: &str, how: &str| log.iter().any(|r| r.shift == id && r.how == how);
+        let taken = self
+            .attendance
+            .as_ref()
+            .and_then(|a| a.offers.iter().find(|s| has(&s.id, "taken")))
+            .cloned();
+        let mut changed = false;
+        if let Some(s) = taken.filter(|_| self.shift.is_none()) {
+            self.begin(s);
+            changed = true;
+        }
+        let off = self
+            .shift
+            .as_ref()
+            .is_some_and(|s| has(&s.id, "signed_off") && !s.driven(log).contains(&false));
+        if !off {
+            return (changed, None);
+        }
+        (true, self.end_shift(log, now).ok().map(|(_, out)| out))
     }
 
     /// A day off: the working day after `date`.
@@ -447,6 +535,7 @@ impl Jobs {
         }
         let e = self.employed.as_ref().ok_or("You work for no company.")?;
         self.days.insert(e.company.clone(), next_day(date));
+        self.attendance = None;
         Ok(())
     }
 

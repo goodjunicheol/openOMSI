@@ -10082,7 +10082,39 @@ _version: 2
   en: "Trip pay {pay}, score {score}"
 "penalty points +{n}":
   en: "penalty points +{n}"
-"That was the shift's last trip. Sign off in the launcher.":
-  en: "That was the shift's last trip. Sign off in the launcher."
+"That was the shift's last trip. Sign off at the company or in the launcher.":
+  en: "That was the shift's last trip. Sign off at the company or in the launcher."
 "Regular driver":
   en: "Regular driver"
+"Company building":
+  en: "Company building"
+"Put it here":
+  en: "Put it here"
+"Click an open place beside a road.":
+  en: "Click an open place beside a road."
+"With a building you go to work on foot: take a shift at its counter and walk out to your bus.":
+  en: "With a building you go to work on foot: take a shift at its counter and walk out to your bus."
+"Placed on the map":
+  en: "Placed on the map"
+"Take one of these at the counter in the building, or take one here and start at the bus.":
+  en: "Take one of these at the counter in the building, or take one here and start at the bus."
+"Go to the company building":
+  en: "Go to the company building"
+"G: talk to the dispatcher":
+  en: "G: talk to the dispatcher"
+"You are in the company building. W A S D walk, G at the counter takes a shift":
+  en: "You are in the company building. W A S D walk, G at the counter takes a shift"
+"The company building could not be put here. Choose another place for it.":
+  en: "The company building could not be put here. Choose another place for it."
+"Your bus stands in front of the building. First departure {time}, {stop}":
+  en: "Your bus stands in front of the building. First departure {time}, {stop}"
+"Which shift will you drive?":
+  en: "Which shift will you drive?"
+"{done} of {all} trips driven, {pay} earned":
+  en: "{done} of {all} trips driven, {pay} earned"
+"Signed off for today.":
+  en: "Signed off for today."
+"Come back after the last trip to sign off.":
+  en: "Come back after the last trip to sign off."
+"Choose on the map":
+  en: "Choose on the map"

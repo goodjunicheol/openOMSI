@@ -337,6 +337,7 @@ impl frame_stages::Host<WindowStage> for WindowFrame<'_> {
                 if once_a_frame {
                     app.frame_duty(frame_step());
                     app.frame_charter(frame_step());
+                    app.frame_office(frame_step());
                     app.frame_g_meter(frame_step());
                     app.frame_eco(frame_step());
                     app.frame_crash_sound(frame_step());

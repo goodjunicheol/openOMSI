@@ -173,6 +173,7 @@ fn a_shift_left_early_costs_points_and_the_driver_file_may_change() {
         dir: PathBuf::new(),
         shift: shift("1", &[(9.0, 10.0)]),
         driven: vec![false],
+        earned: 0,
         base: Counts {
             stops: 10,
             ..Default::default()
@@ -195,4 +196,51 @@ fn days_ranks_and_night_trips() {
     let s = shift("1", &[(23.5, 24.5)]);
     assert_eq!(s.trip_at(-0.5 * 3600.0), Some(0));
     assert_eq!(s.trip_at(0.0), None);
+}
+
+#[test]
+fn a_shift_is_taken_and_signed_off_at_the_counter() {
+    let d = dir("counter");
+    let mut j = Jobs::default();
+    let a = j.save_company(company("A", &["1"], 0), 10).unwrap();
+    j.join(&a, &[], 20).unwrap();
+    assert!(j.attend(vec![], &[], 30).is_err());
+    assert!(j.attend(vec![shift("9", &[(9.0, 10.0)])], &[], 30).is_err());
+    j.attend(
+        vec![shift("1", &[(9.0, 10.0)]), shift("1", &[(12.0, 13.0)])],
+        &[],
+        30,
+    )
+    .unwrap();
+    let offers = j.attendance.clone().unwrap().offers;
+    assert_ne!(offers[0].id, offers[1].id);
+    assert_eq!(
+        j.settle(&read_log(&d), 40),
+        (false, None),
+        "nothing taken yet"
+    );
+    // the game: the second one, driven and signed off
+    append(&d, &Record::at_counter(&offers[1], "taken", 41)).unwrap();
+    let c = |stops| Counts {
+        stops,
+        ..Default::default()
+    };
+    let mut run = Run::of(&d, offers[1].clone()).counting_from(c(7));
+    assert_eq!(run.progress(), (0, 1));
+    let mut early = j.clone();
+    assert_eq!(early.settle(&read_log(&d), 42), (true, None));
+    assert_eq!(early.shift.as_ref(), Some(&offers[1]));
+    assert!(early.attendance.is_none());
+    let (r, last) = run
+        .trip_ended("1", "1", 12.0 * 3600.0, "arrived", [90.0, 90.0], c(10))
+        .unwrap()
+        .unwrap();
+    assert_eq!((r.stops, last, run.earned()), (3, true, r.pay));
+    append(&d, &Record::at_counter(&offers[1], "signed_off", 43)).unwrap();
+    let log = read_log(&d);
+    assert_eq!(j.settle(&log, 44), (true, Some(false)));
+    assert!(j.shift.is_none() && j.attendance.is_none());
+    assert_eq!(j.days[&a], "2024-02-29");
+    assert_eq!(j.settle(&log, 45), (false, None), "once");
+    assert_eq!(Standing::of(&j, &log).trips, 1);
 }

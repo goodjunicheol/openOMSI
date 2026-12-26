@@ -100,6 +100,10 @@ pub(crate) struct Args {
     /// Driver job page): its trips are rated and paid. Without it the game is the ordinary one.
     #[arg(long)]
     pub(crate) job: Option<String>,
+    /// Start on foot in the bus company's building (`office`): one of the day's shifts in
+    /// `job.json` is taken at its counter.
+    #[arg(long = "job-office")]
+    pub(crate) job_office: bool,
     /// Control preset: `simple` (W/S/A/D and Up/Down drive, Left/Right switch the interior
     /// camera as in OMSI; the default), `wasd`,
     /// `arrows` (leaves W, S and D to the jobs `Inputs/keyboard.cfg` gives them - wipers,
