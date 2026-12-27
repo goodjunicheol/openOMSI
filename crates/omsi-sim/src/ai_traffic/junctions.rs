@@ -325,6 +325,22 @@ pub fn crossing_arrival(
     }
 }
 
+/// (edited build, setting `ai_keep_box_clear`) The AI keeps the junction clear: a car does
+/// not drive in unless the road out has room for it however far off that is, and it does not
+/// stop with its body on the crossing paths of its way - whether anybody is on them yet or
+/// not (with a claim needed, the cars drove in while the cross road had red and stood
+/// there when it went green: the gridlock Korean drivers call 꼬리물기). Off: openOMSI's
+/// own, looser rule.
+static KEEP_BOX_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_keep_box_clear(on: bool) {
+    KEEP_BOX_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn keep_box_clear() -> bool {
+    KEEP_BOX_CLEAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Metres of room beyond what it needs that a car waiting for a full exit wants before it
 /// goes (see `TrafficSim::junction_stop`).
 pub const EXIT_HYSTERESIS: f32 = 3.0;
@@ -1071,7 +1087,8 @@ impl TrafficSim {
                 // (a queue that stands near the junction, at any braking a driver calls
                 // gentle; one that is about to stand, only if the car can stop for it
                 // comfortably)
-                let standing = speed < 1.5 && space < need_all && exit.1 < 40.0;
+                let standing =
+                    speed < 1.5 && space < need_all && (exit.1 < 40.0 || keep_box_clear());
                 let will_stand =
                     space + speed.powi(2) / (2.0 * EXIT_BRAKE) < need_all && exit.1 - entry < 60.0;
                 if standing || (will_stand && !late) {
@@ -1126,10 +1143,11 @@ impl TrafficSim {
                     .iter()
                     .filter(|c| {
                         !way.iter().any(|w| w.0 == c.other)
-                            && book
-                                .lanes
-                                .get(&c.other)
-                                .is_some_and(|cars| cars.iter().any(|&j| j != i))
+                            && (keep_box_clear()
+                                || book
+                                    .lanes
+                                    .get(&c.other)
+                                    .is_some_and(|cars| cars.iter().any(|&j| j != i)))
                     })
                     .map(move |c| (dl + c.at - c.before, dl + c.at + c.after))
             })

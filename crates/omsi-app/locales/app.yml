@@ -10122,3 +10122,7 @@ _version: 2
   en: "Come back after the last trip to sign off."
 "Choose on the map":
   en: "Choose on the map"
+"AI keeps junctions clear":
+  en: "AI keeps junctions clear"
+"AI cars do not drive into a crossing unless the road out has room for them, and do not stop on the crossing paths: no gridlock when the lights change. Off: openOMSI's looser rule":
+  en: "AI cars do not drive into a crossing unless the road out has room for them, and do not stop on the crossing paths: no gridlock when the lights change. Off: openOMSI's looser rule"

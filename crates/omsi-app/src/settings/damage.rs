@@ -12,6 +12,8 @@ impl Settings {
         set_steering_damage(self.damage_steering);
         set_engine_damage(self.damage_engine);
         set_dent_strength(self.dent_strength / 100.0);
+        // (not damage, but the simulation's switches all go over here)
+        omsi_sim::ai_traffic::junctions::set_keep_box_clear(self.ai_keep_box_clear);
     }
 
     /// Switch one of the damage settings by its menu id; the name it is saved under.

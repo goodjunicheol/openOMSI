@@ -636,6 +636,7 @@ pub(super) static SETTINGS: &[Setting] = &[
     switch("eco_meter", true),
     number("potholes", 0.0, 0.0, 100.0),
     switch("crash_sound", true),
+    switch("ai_keep_box_clear", true),
     number("dent_strength", 100.0, 0.0, 100.0),
     switch("replay", true),
     switch("replay_save", true),

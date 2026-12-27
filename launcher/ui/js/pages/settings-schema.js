@@ -486,6 +486,7 @@ const gameplay = {
         // (#2372: a honk from behind moves them on)
         { type: 'slider', key: 'ai_double_parking', label: 'Cars double-parked with their hazards on', min: 0, max: 100, step: 5, def: 0, format: (v) => (v > 0 ? `${v} %` : 'Off'), help: 'Now and then a car stops in the kerb lane for a while; honk behind it and it moves on, or up a little' },
         { type: 'slider', key: 'ai_recklessness', label: 'AI driver recklessness', min: 0, max: 100, step: 5, def: 0, format: (v) => (v > 0 ? `${v} %` : 'Off'), help: 'Off preserves ordinary AI driving; higher values make some drivers speed, run late lights, omit indicators, weave gently within their lane, or fail to yield to a bus leaving a stop. Takes effect the next time traffic is loaded' },
+        { type: 'toggle', key: 'ai_keep_box_clear', label: 'AI keeps junctions clear', help: "AI cars do not drive into a crossing unless the road out has room for them, and do not stop on the crossing paths: no gridlock when the lights change. Off: openOMSI's looser rule" },
       ],
     },
     {

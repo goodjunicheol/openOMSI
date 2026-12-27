@@ -866,6 +866,7 @@ fn traffic_rows(app: &App, file: &serde_json::Value, later: &str) -> Vec<(String
         pick("ai_traffic_15", "Traffic at 15:00", later),
         pick("ai_traffic_18", "Traffic at 18:00", later),
         slider_row(app, "ai_reaction", "AI reaction time", "", &pct),
+        switch_row(app, "ai_keep_box_clear", "AI keeps junctions clear", "AI cars do not drive into a crossing unless the road out has room for them, and do not stop on the crossing paths: no gridlock when the lights change. Off: openOMSI's looser rule"),
         slider_row(app, "ai_honk_factor", "AI horn patience", "How long AI drivers wait before honking at a vehicle that just stands in front of them, and between later honks; 100% is the original timing", &pct),
         pick("ai_max_scheduled", "Timetable vehicles", later),
         pick("ai_max_parked", "Parked cars", later),
