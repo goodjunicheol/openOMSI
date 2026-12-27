@@ -155,8 +155,8 @@ impl SessionSetup {
             self.career = career::Career::load(&args.root, d);
         }
         if let Some(id) = args.job.as_deref() {
-            self.career.job = omsi_cfg::folders::user_dir()
-                .and_then(|dir| omsi_job::Run::open(&dir, id));
+            self.career.job =
+                omsi_cfg::folders::user_dir().and_then(|dir| omsi_job::Run::open(&dir, id));
             match self.career.job.as_ref() {
                 Some(j) => log::info!(
                     "driver job: shift {id}, line {} tour {}, {} trips",

@@ -16,13 +16,13 @@ mod admin_panel;
 mod cab_wheel_shake;
 /// A charter trip on a free drive (`--charter-from` / `--charter-to`).
 mod charter;
-mod office;
 /// The bang of a crash (setting `crash_sound`).
 mod crash_sound;
 /// The eco driving meter at the bottom of the screen (setting `eco_meter`).
 mod eco;
 /// The ride comfort meter at the bottom of the screen (setting `g_meter`).
 mod g_meter;
+mod office;
 mod player_list;
 /// The replay of the last minute and of the crashes (settings `replay`, `replay_save`).
 mod replay;

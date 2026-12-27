@@ -32,6 +32,22 @@ pub fn sync_vehicle_damage_within(
     let start = Instant::now();
     let local = |m: usize| vehicle.mesh_local_transform(m);
     place_cracks(renderer, scene, render, vehicle.position, local);
+    // (edited build: the dents first - a pane pushed in by the blow cracks where it went)
+    while let Some(mark) = vehicle.next_body_mark() {
+        let local = |m: usize| vehicle.mesh_local_transform(m);
+        add_mark(
+            renderer,
+            scene,
+            render,
+            &vehicle.ty,
+            vehicle.position,
+            &mark,
+            local,
+        );
+        if start.elapsed() >= budget {
+            return;
+        }
+    }
     while let Some(glass) = vehicle.next_broken_glass() {
         let Some(transform) = vehicle.mesh_transforms.get(glass.mesh) else {
             continue;
@@ -84,10 +100,31 @@ pub(crate) fn place_cracks(
         renderer.set_transform(scene, instance, position, local(mesh));
         // shown with the mesh it lies on: a bus's inner and outer window meshes (one for the
         // cab view, one for outside) both crack, and drawn always, both crack stars showed
-        let visible = render
-            .instances
-            .get(mesh)
-            .is_none_or(|&i| scene.instances[i].visible);
+        let shown = |m: usize| {
+            render
+                .instances
+                .get(m)
+                .is_none_or(|&i| scene.instances[i].visible)
+        };
+        let mut visible = shown(mesh);
+        // (edited build) a crack on a pane only the cab view draws - a bus's inside window
+        // mesh - is drawn from outside too, unless a crack on a pane drawn now lies there
+        // (the outside mesh's own): a windscreen cracked from inside showed nothing outside
+        if !visible {
+            if let Some((_, at, _)) = render.crack_marks.iter().find(|c| c.0 == instance) {
+                let here = local(mesh).transform_point3(*at);
+                visible = !render.crack_marks.iter().any(|(other, p, _)| {
+                    *other != instance
+                        && render
+                            .glass_cracks
+                            .iter()
+                            .find(|g| g.1 == *other)
+                            .is_some_and(|g| {
+                                shown(g.0) && local(g.0).transform_point3(*p).distance(here) < 1.2
+                            })
+                });
+            }
+        }
         // (an overlay has three or four materials: their alpha is copied onto the stack, not
         // into a fresh vector for every overlay of every car each frame)
         let own = &scene.instances[instance].slot_alpha;
@@ -131,7 +168,13 @@ pub(crate) fn add_crack(
     glass: &BrokenGlass,
     local: glam::Mat4,
 ) {
-    let Some(pane) = ty.mesh_data(glass.mesh) else {
+    // (edited build: on the pane as it is now - a windscreen pushed in cracks where it went)
+    let dented = render
+        .damaged
+        .iter()
+        .find(|(m, _, _)| *m == glass.mesh)
+        .map(|(_, _, d)| d.clone());
+    let Some(pane) = dented.or_else(|| ty.mesh_data(glass.mesh).map(|d| d.into_owned())) else {
         return;
     };
     let data = shape::glass_crack_mesh(&pane, glass.seed, glass.point, glass.energy, glass.glass);
@@ -155,6 +198,7 @@ pub(crate) fn add_crack(
     let id = renderer.add_mesh(scene, &data);
     let instance = renderer.add_instance(scene, id, position, local, mats);
     render.glass_cracks.push((glass.mesh, instance, id));
+    render.crack_marks.push((instance, glass.point, data));
 }
 
 /// What a vehicle's body took: a dent, a scratch, a pane fallen out, or all of it mended.
@@ -196,6 +240,18 @@ fn add_dent(
     let Some(rest) = omsi_scene::gpu_mesh_of(ty, d.mesh) else {
         return;
     };
+    // (edited build) the cracks over a pane go in with it
+    for k in 0..render.glass_cracks.len() {
+        let (m, instance, id) = render.glass_cracks[k];
+        if m != d.mesh {
+            continue;
+        }
+        if let Some((_, _, data)) = render.crack_marks.iter_mut().find(|c| c.0 == instance) {
+            if shape::apply_dent(data, None, &d.dent) {
+                renderer.update_mesh(scene, id, &data.positions, &data.normals, &data.uvs);
+            }
+        }
+    }
     if let Some((_, id, data)) = render.damaged.iter_mut().find(|(m, _, _)| *m == d.mesh) {
         if shape::apply_dent(data, Some(&rest), &d.dent) {
             renderer.update_mesh(scene, *id, &data.positions, &data.normals, &data.uvs);
@@ -378,6 +434,7 @@ fn lose_pane(
         renderer.set_instance_mesh(scene, crack, id);
         renderer.free_mesh(scene, old);
         render.glass_cracks[k].2 = id;
+        render.crack_marks.retain(|c| c.0 != crack);
     }
 }
 
@@ -400,6 +457,7 @@ fn repair(renderer: &Renderer, scene: &mut Scene, render: &mut VehicleRender) {
         renderer.free_mesh(scene, mesh);
     }
     render.scratch_layers.clear();
+    render.crack_marks.clear();
 }
 
 pub(crate) fn carry_damage(
@@ -427,6 +485,7 @@ pub(crate) fn carry_damage(
         to.glass_cracks.push(crack);
     }
     to.scratch_layers.append(&mut from.scratch_layers);
+    to.crack_marks.append(&mut from.crack_marks);
 }
 
 #[cfg(test)]

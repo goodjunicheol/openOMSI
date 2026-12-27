@@ -33,7 +33,7 @@ pub fn realistic_damage() -> bool {
 
 /// (edited build) How deep the body dents, 0..1 of the stock depth (the `dent_strength`
 /// setting, a share in its f32's bits): 0 dents nothing.
-static DENT_STRENGTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000); // 1.0 (the settings make it 0.35)
+static DENT_STRENGTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000); // 1.0 
 
 pub fn set_dent_strength(k: f32) {
     let k = if k.is_finite() {
@@ -474,7 +474,9 @@ impl VehicleInstance {
             });
         for i in 0..self.ty.meshes.len() {
             let mesh = &self.ty.meshes[i];
-            if !mesh.skin.is_empty() || is_shadow_mesh(&self.ty, i) || self.is_glass(i) {
+            // (edited build: the glass goes in with the frame round it - left as it was, the
+            // body caved in behind a windscreen still standing, a gap all round it)
+            if !mesh.skin.is_empty() || is_shadow_mesh(&self.ty, i) {
                 continue;
             }
             let names = mesh_names(&self.ty, i);

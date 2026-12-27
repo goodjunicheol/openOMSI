@@ -40,6 +40,10 @@ pub struct VehicleRender {
     /// The scratch layers among `glass_cracks`: (instance, its CPU geometry, which each
     /// new scratch on the mesh adds to).
     pub scratch_layers: Vec<(usize, omsi_geometry::MeshData)>,
+    /// (edited build) The crack overlays among `glass_cracks`: (instance, where the pane was
+    /// struck in its mesh's frame, its CPU geometry, which a later dent pushes in with the
+    /// pane).
+    pub crack_marks: Vec<(usize, glam::Vec3, omsi_geometry::MeshData)>,
     /// An AI vehicle out of sight: its instances are hidden and not updated (see
     /// `Traffic::sync`).
     pub hidden: bool,

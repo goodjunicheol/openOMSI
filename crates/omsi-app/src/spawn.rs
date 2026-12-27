@@ -964,6 +964,7 @@ pub(crate) fn test_player(
         glass_cracks: vec![],
         damage_originals: vec![],
         scratch_layers: vec![],
+        crack_marks: vec![],
         hidden: false,
         interior_lamps: Default::default(),
         interior_blocks: Default::default(),
