@@ -181,6 +181,7 @@ pub(crate) fn add_crack(
     if data.indices.is_empty() {
         return;
     }
+    let data = both_faces(data);
     let colors = match glass.glass {
         Glass::Laminated => [
             [0.025, 0.095, 0.13, 1.0],
@@ -199,6 +200,37 @@ pub(crate) fn add_crack(
     let instance = renderer.add_instance(scene, id, position, local, mats);
     render.glass_cracks.push((glass.mesh, instance, id));
     render.crack_marks.push((instance, glass.point, data));
+}
+
+/// (edited build) A crack overlay on both faces of its pane: made just off one face, it lay
+/// behind a tinted pane seen from the other side - a bus's windscreen cracked, and from
+/// outside nothing showed. The copy lies as far off the other face.
+fn both_faces(mut data: omsi_geometry::MeshData) -> omsi_geometry::MeshData {
+    let n = data.positions.len();
+    if n == 0 || data.normals.len() != n {
+        return data;
+    }
+    // (the overlay lies at most 0.6 mm off the pane: 1.2 mm back puts the copy as far off
+    // the other side)
+    for k in 0..n {
+        let normal = data.normals[k].normalize_or_zero();
+        data.positions.push(data.positions[k] - normal * 0.0012);
+        data.normals.push(-normal);
+        data.uvs.push(data.uvs.get(k).copied().unwrap_or_default());
+    }
+    let ranges = std::mem::take(&mut data.ranges);
+    let indices = std::mem::take(&mut data.indices);
+    for (first, count, slot) in ranges {
+        let tris = &indices[first as usize..(first + count) as usize];
+        let start = data.indices.len() as u32;
+        data.indices.extend_from_slice(tris);
+        // (the copy's faces turned round, as they face the other way)
+        for t in tris.chunks_exact(3) {
+            data.indices.extend([t[0] + n as u32, t[2] + n as u32, t[1] + n as u32]);
+        }
+        data.ranges.push((start, count * 2, slot));
+    }
+    data
 }
 
 /// What a vehicle's body took: a dent, a scratch, a pane fallen out, or all of it mended.
@@ -491,6 +523,24 @@ pub(crate) fn carry_damage(
 #[cfg(test)]
 mod vehicle_damage_tests {
     use super::*;
+
+    #[test]
+    fn a_crack_lies_on_both_faces_of_its_pane() {
+        let one = omsi_geometry::MeshData {
+            positions: vec![glam::Vec3::new(0.0, 0.0, 0.0005), glam::Vec3::new(1.0, 0.0, 0.0005), glam::Vec3::new(0.0, 1.0, 0.0005)],
+            normals: vec![glam::Vec3::Z; 3],
+            uvs: vec![glam::Vec2::ZERO; 3],
+            ranges: vec![(0, 3, 0)],
+            indices: vec![0, 1, 2],
+            one_sided: false,
+        };
+        let two = both_faces(one);
+        assert_eq!(two.positions.len(), 6);
+        assert_eq!(two.ranges, [(0, 6, 0)]);
+        assert!(two.positions[3].z < 0.0 && (two.positions[3].z + 0.0007).abs() < 1e-6);
+        assert_eq!(&two.indices[3..], &[3, 5, 4]);
+        assert_eq!(two.normals[4], -glam::Vec3::Z);
+    }
 
     #[test]
     fn a_layer_takes_more_faces_slot_by_slot() {
