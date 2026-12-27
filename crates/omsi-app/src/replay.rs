@@ -930,8 +930,8 @@ impl crate::App {
     }
 }
 
-/// A file's time as the player reads it: month-day hour:minute, in UTC+9 when nothing says
-/// otherwise (the files are named by the UTC second).
+/// A file's time as the player reads it: month-day hour:minute, in UTC+9 (the files are named
+/// by the UTC second).
 fn when(secs: i64) -> String {
     let local = secs + local_offset();
     let days = local.div_euclid(86_400);
@@ -949,10 +949,7 @@ fn when(secs: i64) -> String {
 }
 
 fn local_offset() -> i64 {
-    std::env::var("OPENOMSI_UTC_OFFSET_H")
-        .ok()
-        .and_then(|h| h.parse::<i64>().ok())
-        .map_or(9 * 3600, |h| h * 3600)
+    9 * 3600
 }
 
 #[cfg(test)]
@@ -1103,8 +1100,6 @@ mod tests {
     #[test]
     fn a_files_time_reads_as_a_date() {
         // 2026-12-24 13:56:00 UTC is 22:56 in Seoul
-        if std::env::var_os("OPENOMSI_UTC_OFFSET_H").is_none() {
-            assert_eq!(when(1_798_120_560), "12-24 22:56");
-        }
+        assert_eq!(when(1_798_120_560), "12-24 22:56");
     }
 }

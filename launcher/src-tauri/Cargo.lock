@@ -3054,6 +3054,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "omsi-job"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "omsi-launcher-api"
 version = "0.1.0"
 dependencies = [
@@ -3082,6 +3090,7 @@ dependencies = [
  "mlua",
  "omsi-cfg",
  "omsi-content",
+ "omsi-job",
  "omsi-map",
  "omsi-model",
  "omsi-net",
