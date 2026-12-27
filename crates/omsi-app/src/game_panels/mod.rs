@@ -578,6 +578,11 @@ impl crate::App {
         true
     }
 
+    /// (edited build) Whether a panel's field is being typed into (the input method's on).
+    pub(crate) fn game_panel_typing(&self) -> bool {
+        self.menus.game_panels.ui.typing().is_some()
+    }
+
     /// A key while the panels are open: typed into the field being typed into (Enter takes
     /// it, Esc leaves it), Esc closes the panel on top. True when the key was theirs.
     pub(crate) fn game_panel_key(

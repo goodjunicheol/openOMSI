@@ -58,9 +58,9 @@ pub mod model;
 #[rustfmt::skip]
 pub mod free_drive;
 
-pub mod request_stops;
 /// A charter trip on a free drive: its two stops and the group riding between them.
 pub mod charter;
+pub mod request_stops;
 #[rustfmt::skip]
 pub mod cabin;
 #[rustfmt::skip]

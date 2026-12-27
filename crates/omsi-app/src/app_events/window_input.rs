@@ -121,6 +121,55 @@ impl App {
         }
     }
 
+    /// (edited build) What an input method composed - Korean, Japanese, Chinese - and handed
+    /// over whole (`Ime::Commit`): typed into the field open, as the keys' own text would be.
+    /// Without it, a Hangul syllable put together in the IME went nowhere.
+    pub(crate) fn ime_commit(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        // (no key went down for it: one that none of the fields takes as a command)
+        let code = KeyCode::F24;
+        if self.integrations.plugin_typing_key(code, Some(text))
+            || self.devtools_typing(code, Some(text))
+            || self.settings_search_key(code, Some(text))
+            || self.game_panel_key(code, Some(text))
+        {
+            return;
+        }
+        if self.menu_field_text(text) {
+            return;
+        }
+        if lan::chat_open(&self.net.remotes) {
+            lan::chat_type(&mut self.net.remotes, text);
+        }
+    }
+
+    /// (edited build) Whether a text field has the keyboard now: the input method is on
+    /// only then (on while driving, it took the keys of a Korean layout for its syllables).
+    pub(crate) fn wants_text(&self) -> bool {
+        let m = &self.menus;
+        crate::shell::pause::search::focused(&self.shell) && m.game_menu.is_some()
+            || self.game_panel_typing()
+            || m.menu_edit.is_some()
+            || m.menu_edit_icao
+            || m.menu_edit_ws_host.is_some()
+            || m.menu_edit_number
+            || m.menu_edit_ident
+            || lan::chat_open(&self.net.remotes)
+    }
+
+    /// The input method switched on and off with the fields (once a frame; only when that
+    /// changes, so the menus that switch it themselves keep doing so).
+    pub(crate) fn sync_ime(&mut self) {
+        use std::sync::atomic::{AtomicU8, Ordering};
+        static LAST: AtomicU8 = AtomicU8::new(2);
+        let want = self.wants_text() as u8;
+        if LAST.swap(want, Ordering::Relaxed) != want {
+            crate::platform::text_input(self.window.as_deref(), want == 1);
+        }
+    }
+
     /// `text` typed into the menu's open field; true when the key goes no further.
     fn menu_field_text(&mut self, text: &str) -> bool {
         if self.menus.menu_edit_icao {

@@ -31,6 +31,31 @@ pub fn realistic_damage() -> bool {
     REALISTIC.load(Ordering::Relaxed)
 }
 
+/// (edited build) How deep the body dents, 0..1 of the stock depth (the `dent_strength`
+/// setting, a share in its f32's bits): 0 dents nothing.
+static DENT_STRENGTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000); // 1.0 (the settings make it 0.35)
+
+pub fn set_dent_strength(k: f32) {
+    let k = if k.is_finite() {
+        k.clamp(0.0, 1.0)
+    } else {
+        0.35
+    };
+    DENT_STRENGTH.store(k.to_bits(), Ordering::Relaxed);
+}
+
+pub fn dent_strength() -> f32 {
+    f32::from_bits(DENT_STRENGTH.load(Ordering::Relaxed))
+}
+
+/// (edited build) Whether a part's box reaches the outside of the vehicle (within `skin` of
+/// its overall box on some side): the panels, bumpers, mirrors and wipers - not the dashboard,
+/// the seats, the poles and the rest of the inside, which a blow crumpled into spikes
+/// through the cab.
+pub(super) fn reaches_outside(part: (Vec3, Vec3), whole: (Vec3, Vec3), skin: f32) -> bool {
+    (0..3).any(|a| part.0[a] - whole.0[a] < skin || whole.1[a] - part.1[a] < skin)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DynamicImpact {
     pub obstacle_id: i64,
@@ -430,14 +455,23 @@ impl VehicleInstance {
             return;
         }
         let spec = &self.ty.def.damage;
-        let max_depth = spec.max_depth.unwrap_or(0.35);
-        let depth = ((energy / 100_000.0).sqrt() * 0.11 / spec.stiffness).min(max_depth);
+        // (edited build: the setting's share of the stock depth)
+        let k = dent_strength();
+        let max_depth = spec.max_depth.unwrap_or(0.35) * k;
+        let depth = ((energy / 100_000.0).sqrt() * 0.11 / spec.stiffness * k).min(max_depth);
         if depth < 0.006 {
             return;
         }
         let radius =
             ((0.3 + (energy / 60_000.0).sqrt() * 0.3) / spec.stiffness.sqrt()).clamp(0.25, 1.6);
         let cockpit = self.cockpit();
+        // (the vehicle's overall box: what only the inside of it holds is not dented)
+        let whole = (0..self.ty.meshes.len())
+            .filter(|&i| !is_shadow_mesh(&self.ty, i) && self.ty.meshes[i].skin.is_empty())
+            .filter_map(|i| posed_box(self, i))
+            .fold(None::<(Vec3, Vec3)>, |acc, b| {
+                Some(acc.map_or(b, |a| (a.0.min(b.0), a.1.max(b.1))))
+            });
         for i in 0..self.ty.meshes.len() {
             let mesh = &self.ty.meshes[i];
             if !mesh.skin.is_empty() || is_shadow_mesh(&self.ty, i) || self.is_glass(i) {
@@ -453,6 +487,9 @@ impl VehicleInstance {
                 continue;
             };
             if point.distance(point.clamp(bx.0, bx.1)) > radius {
+                continue;
+            }
+            if whole.is_some_and(|w| !reaches_outside(bx, w, 0.2)) {
                 continue;
             }
             if cockpit.is_some_and(|(lo, hi)| lo.cmple(bx.0).all() && hi.cmpge(bx.1).all()) {

@@ -1,6 +1,7 @@
 use crate::settings::Settings;
 use omsi_sim::vehicle::{
-    set_engine_damage, set_lamp_damage, set_realistic_damage, set_steering_damage,
+    set_dent_strength, set_engine_damage, set_lamp_damage, set_realistic_damage,
+    set_steering_damage,
 };
 
 impl Settings {
@@ -10,6 +11,7 @@ impl Settings {
         set_lamp_damage(self.damage_lamps);
         set_steering_damage(self.damage_steering);
         set_engine_damage(self.damage_engine);
+        set_dent_strength(self.dent_strength / 100.0);
     }
 
     /// Switch one of the damage settings by its menu id; the name it is saved under.

@@ -695,3 +695,31 @@ fn a_hard_blow_at_the_front_makes_the_steering_pull_and_then_jam() {
     v.repair_damage();
     assert_eq!(settle(&mut v, 1.0), 1.0);
 }
+
+#[test]
+fn only_the_parts_on_the_outside_dent() {
+    use glam::Vec3;
+    let whole = (Vec3::new(-1.25, -6.0, 0.0), Vec3::new(1.25, 6.0, 3.2));
+    // the front panel and a mirror reach the outside
+    assert!(super::reaches_outside(
+        (Vec3::new(-1.2, 5.6, 0.3), Vec3::new(1.2, 6.0, 1.2)),
+        whole,
+        0.2
+    ));
+    assert!(super::reaches_outside(
+        (Vec3::new(1.1, 5.0, 1.5), Vec3::new(1.4, 5.3, 2.0)),
+        whole,
+        0.2
+    ));
+    // the dashboard, a seat and a pole stand inside
+    assert!(!super::reaches_outside(
+        (Vec3::new(-1.0, 4.6, 0.8), Vec3::new(0.2, 5.4, 1.3)),
+        whole,
+        0.2
+    ));
+    assert!(!super::reaches_outside(
+        (Vec3::new(0.3, 0.0, 0.5), Vec3::new(0.8, 0.5, 1.4)),
+        whole,
+        0.2
+    ));
+}

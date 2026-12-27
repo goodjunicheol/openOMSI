@@ -21,8 +21,8 @@ use engine_vars::Ev;
 pub use pax_vars::PaxVars;
 mod reload;
 pub use damage::{
-    BodyMark, BrokenGlass, DamageState, DynamicImpact, VehicleDent, VehicleScratch,
-    realistic_damage, set_engine_damage, set_lamp_damage, set_realistic_damage,
+    BodyMark, BrokenGlass, DamageState, DynamicImpact, VehicleDent, VehicleScratch, dent_strength,
+    realistic_damage, set_dent_strength, set_engine_damage, set_lamp_damage, set_realistic_damage,
     set_steering_damage,
 };
 mod cab_wheel;

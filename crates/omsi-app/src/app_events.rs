@@ -208,6 +208,10 @@ impl ApplicationHandler for App {
             | WindowEvent::MouseWheel { .. }
             | WindowEvent::CursorMoved { .. }
                 if scripted_window() => {}
+            // (edited build) a syllable an input method put together (Korean): typed in
+            WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
+                self.ime_commit(&text);
+            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 for code in input_script::release_inactive_modifiers(
                     &mut self.input.keys,

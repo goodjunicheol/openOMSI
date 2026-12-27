@@ -18,13 +18,14 @@ fn fullscreen_resolution_row(file: &serde_json::Value) -> Option<(String, String
     .filter(|_| cfg!(target_os = "macos"))
 }
 
-fn collision_rows(app: &App) -> [Option<(String, String)>; 11] {
+fn collision_rows(app: &App) -> [Option<(String, String)>; 12] {
     let s = &app.settings;
     [
         switch_row(app, "coll_objects", "Collisions with objects", "Enables/disables collisions with objects such as buildings, streetlights, etc."),
         switch_row(app, "coll_vehicles", "Collisions with vehicles", "Enables/Disables Collisions with Other Vehicles"),
         switch_row(app, "realistic_damage", "Realistic damage", "Dents round a blow, scratches where the vehicle slid along, windscreens that crack in a web and side windows that crumble and fall out, an engine that runs worse and smokes once hit; off, vehicles take no damage, as in OMSI 2"),
         slider_row(app, "potholes", "Potholes", "Small dips in the road surface that the wheels drop into; 0% none, 1% a few, 100% many. The road itself stays level between them", &|v| if v < 0.5 { "Off".to_string() } else { format!("{v:.0}%") }),
+        slider_row(app, "dent_strength", "Body dents", "How deep a blow dents the bus and the cars: 100% as openOMSI made it, 0% no dents (cracked glass, scratches and broken parts stay). Only the outer panels dent", &|v| if v < 0.5 { "Off".to_string() } else { format!("{v:.0}%") }).filter(|_| s.realistic_damage),
         switch_row(app, "damage_lamps", "Lamps that fail", "A blow close to a headlamp, an indicator or a tail lamp makes it flicker or go out until the bus is repaired").filter(|_| s.realistic_damage),
         switch_row(app, "damage_steering", "Steering damage", "A hard blow at the front makes the steering pull to one side, turn slower and less far, and jam when it is wrecked, until the bus is repaired").filter(|_| s.realistic_damage),
         switch_row(app, "damage_engine", "Engine damage", "A blow near the engine makes it smoke black, stumble and lose power, and give no drive once it is wrecked, until the bus is repaired").filter(|_| s.realistic_damage),

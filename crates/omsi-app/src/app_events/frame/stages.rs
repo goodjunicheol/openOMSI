@@ -305,6 +305,7 @@ impl frame_stages::Host<WindowStage> for WindowFrame<'_> {
                 app.touch_frame(dt());
                 app.remote_input();
                 app.frame_replay(times.expect(NO_TIME).1);
+                app.sync_ime();
             }
             PlayerTick => super::driving::player_step(
                 super::driving::PlayerStepCx::of(&mut app.parts()),
