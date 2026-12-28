@@ -52,6 +52,7 @@ pub fn dent_strength() -> f32 {
 /// its overall box on some side): the panels, bumpers, mirrors and wipers - not the dashboard,
 /// the seats, the poles and the rest of the inside, which a blow crumpled into spikes
 /// through the cab.
+#[allow(dead_code)]
 pub(super) fn reaches_outside(part: (Vec3, Vec3), whole: (Vec3, Vec3), skin: f32) -> bool {
     (0..3).any(|a| part.0[a] - whole.0[a] < skin || whole.1[a] - part.1[a] < skin)
 }
@@ -465,28 +466,23 @@ impl VehicleInstance {
         let radius =
             ((0.3 + (energy / 60_000.0).sqrt() * 0.3) / spec.stiffness.sqrt()).clamp(0.25, 1.6);
         let cockpit = self.cockpit();
-        // (the vehicle's overall box: what only the inside of it holds is not dented) - of
-        // the meshes round the body only, each cut to it: a mesh far off the bus (a model
-        // that parks a part out of sight, a camera's marker) made the box so big that no
-        // panel reached its outside, and nothing dented at all
-        let bb = self.damage_box();
-        let (half, mid) = (
-            Vec3::new(bb[0], bb[1], bb[2]) * 0.5 + Vec3::splat(1.0),
-            Vec3::new(bb[3], bb[4], bb[5]),
-        );
-        let (near_lo, near_hi) = (mid - half, mid + half);
-        let whole = (0..self.ty.meshes.len())
-            .filter(|&i| !is_shadow_mesh(&self.ty, i) && self.ty.meshes[i].skin.is_empty())
-            .filter_map(|i| posed_box(self, i))
-            .filter(|b| {
-                let m = (b.0 + b.1) * 0.5;
-                m.cmpge(near_lo).all() && m.cmple(near_hi).all()
-            })
-            .map(|b| (b.0.max(near_lo), b.1.min(near_hi)))
-            .fold(None::<(Vec3, Vec3)>, |acc, b| {
-                Some(acc.map_or(b, |a| (a.0.min(b.0), a.1.max(b.1))))
-            });
-        let (mut near, mut inside, mut cab, mut dented) = (0, 0, 0, 0);
+        // (edited build) What only the inside of the vehicle holds is not dented: of the parts
+        // the blow reaches, those whose outer edge, the way it came from, is within `SKIN`
+        // of the outermost one there - the panels, bumpers, mirrors, wipers and glass, not the
+        // dashboard, the seats and the poles behind them. (Judged against the whole
+        // vehicle's box, a model's far-off or tall parts made that box so big that no panel
+        // reached its outside, and a 90 km/h blow dented two meshes of 267.)
+        const SKIN: f32 = 0.25;
+        let out = -into;
+        let reach = |b: (Vec3, Vec3)| {
+            Vec3::new(
+                if out.x >= 0.0 { b.1.x } else { b.0.x },
+                if out.y >= 0.0 { b.1.y } else { b.0.y },
+                if out.z >= 0.0 { b.1.z } else { b.0.z },
+            )
+            .dot(out)
+        };
+        let mut hit = Vec::new();
         for i in 0..self.ty.meshes.len() {
             let mesh = &self.ty.meshes[i];
             // (edited build: the glass goes in with the frame round it - left as it was, the
@@ -506,8 +502,12 @@ impl VehicleInstance {
             if point.distance(point.clamp(bx.0, bx.1)) > radius {
                 continue;
             }
-            near += 1;
-            if whole.is_some_and(|w| !reaches_outside(bx, w, 0.2)) {
+            hit.push((i, bx));
+        }
+        let outermost = hit.iter().map(|h| reach(h.1)).fold(f32::MIN, f32::max);
+        let (near, mut inside, mut cab, mut dented) = (hit.len(), 0, 0, 0);
+        for (i, bx) in hit {
+            if reach(bx) < outermost - SKIN {
                 inside += 1;
                 continue;
             }
@@ -538,8 +538,8 @@ impl VehicleInstance {
         log::info!(
             "damage: dent at {:.2},{:.2},{:.2} energy {:.0} J depth {:.3} m radius {:.2} m: \
              {near} parts near, {inside} inside only, {cab} in the cab, {dented} dented \
-             (body {:?})",
-            point.x, point.y, point.z, energy, depth, radius, whole
+             (into {:.2},{:.2},{:.2}, outermost {outermost:.2})",
+            point.x, point.y, point.z, energy, depth, radius, into.x, into.y, into.z
         );
     }
 
