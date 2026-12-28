@@ -31,7 +31,14 @@ pub fn sync_vehicle_damage_within(
 ) {
     let start = Instant::now();
     let local = |m: usize| vehicle.mesh_local_transform(m);
-    place_cracks(renderer, scene, render, vehicle.position, local);
+    // (not a layer faded out: the rain films on a dry day are panes switched on too)
+    let on = |m: usize| {
+        vehicle
+            .mesh_props
+            .get(m)
+            .is_some_and(|p| p.visible && p.slot_alpha.iter().any(|a| *a > 0.01))
+    };
+    place_cracks(renderer, scene, render, vehicle.position, local, Some(&on));
     // (edited build: the dents first - a pane pushed in by the blow cracks where it went)
     while let Some(mark) = vehicle.next_body_mark() {
         let local = |m: usize| vehicle.mesh_local_transform(m);
@@ -95,6 +102,7 @@ pub(crate) fn place_cracks(
     render: &VehicleRender,
     position: glam::DVec3,
     local: impl Fn(usize) -> glam::Mat4,
+    switched_on: Option<&dyn Fn(usize) -> bool>,
 ) {
     for &(mesh, instance, _) in &render.glass_cracks {
         renderer.set_transform(scene, instance, position, local(mesh));
@@ -107,6 +115,14 @@ pub(crate) fn place_cracks(
                 .is_none_or(|&i| scene.instances[i].visible)
         };
         let mut visible = shown(mesh);
+        // (edited build) a crack on a pane its model switches on is drawn from both sides
+        // of the bus, whichever view draws the pane: a bus's windscreen is two meshes (one
+        // for the cab view, one for outside), each with its own web of cracks, and from
+        // inside both showed while outside only the outer one did - the same blow looked
+        // half as broken from outside
+        if let Some(on) = switched_on {
+            visible = visible || on(mesh);
+        }
         // (edited build) a crack on a pane only the cab view draws - a bus's inside window
         // mesh - is drawn from outside too, unless a crack on a pane drawn now lies there
         // (the outside mesh's own): a windscreen cracked from inside showed nothing outside

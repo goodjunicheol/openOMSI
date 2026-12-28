@@ -470,7 +470,7 @@ impl Traffic {
                             .map_or(glam::Mat4::IDENTITY, |f| turn * f.local)
                     };
                     crate::view_sync::vehicle_damage::place_cracks(
-                        renderer, scene, render, position, local,
+                        renderer, scene, render, position, local, None,
                     );
                 }
             }
@@ -883,7 +883,7 @@ fn show_looks(
     crate::scene::sync_materials(renderer, scene, &vars, render);
     let meshes = snap.meshes(body);
     let local = |m: usize| meshes.get(m).map_or(glam::Mat4::IDENTITY, |f| f.local);
-    crate::view_sync::vehicle_damage::place_cracks(renderer, scene, render, body.position, local);
+    crate::view_sync::vehicle_damage::place_cracks(renderer, scene, render, body.position, local, None);
     for (glass, local) in &looks.cracks {
         crate::view_sync::vehicle_damage::add_crack(
             renderer,
