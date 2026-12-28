@@ -178,6 +178,20 @@ pub(crate) fn add_crack(
         return;
     };
     let data = shape::glass_crack_mesh(&pane, glass.seed, glass.point, glass.energy, glass.glass);
+    // (edited build) for the log: which pane, and whether anything was made on it
+    let name = ty
+        .meshes
+        .get(glass.mesh)
+        .map(|m| m.file.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let shown = render
+        .instances
+        .get(glass.mesh)
+        .is_some_and(|&i| scene.instances[i].visible);
+    log::info!(
+        "damage: crack on {name}: {} triangles, pane drawn now: {shown}",
+        data.indices.len() / 3
+    );
     if data.indices.is_empty() {
         return;
     }

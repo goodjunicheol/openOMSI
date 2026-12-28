@@ -26,6 +26,8 @@ const SEESAW_WEIGHT: f64 = 0.05;
 const PENALTY_KM: f64 = 30.0;
 /// A stop's arrival later than this (s) is late, its departure earlier than minus that early.
 pub const LATE_ARRIVAL: f64 = 180.0;
+/// (edited build) Seconds within which the blows of one crash are one.
+const CRASH_COOL: f32 = 2.0;
 pub const EARLY_DEPARTURE: f64 = -120.0;
 
 pub struct Career {
@@ -65,6 +67,11 @@ pub struct Career {
     smooth: (f32, f32),
     /// Cool-down so one bad brake counts once, not once per frame.
     harsh_cool: f32,
+    /// (edited build) Seconds before another blow counts as a crash of its own, and the
+    /// hardest of the one counted (J): a scrape along a wall reports a blow every frame, and
+    /// a job's driver had 686 penalty points from one kerb.
+    crash_cool: f32,
+    crash_energy: f32,
     /// Hardest acceleration seen (m/s²), for tuning and for the run report.
     pub worst_accel: f32,
     /// Seconds of simulation this session.
@@ -153,6 +160,8 @@ impl Default for Career {
             last_heading: 0.0,
             smooth: (0.0, 0.0),
             harsh_cool: 0.0,
+            crash_cool: 0.0,
+            crash_energy: 0.0,
             worst_accel: 0.0,
             seconds: 0.0,
             written: Written::default(),
@@ -275,6 +284,7 @@ impl Career {
             self.worst_accel = self.worst_accel.max(along.abs()).max(across.abs());
         }
         self.harsh_cool = (self.harsh_cool - dt).max(0.0);
+        self.crash_cool = (self.crash_cool - dt).max(0.0);
         self.record_jolt(along, across, v, riders);
         // see-sawing between throttle and brake
         let c = bus.physics.controls;
@@ -386,6 +396,8 @@ impl Career {
         self.last_heading = other.last_heading;
         self.smooth = other.smooth;
         self.harsh_cool = other.harsh_cool;
+        self.crash_cool = other.crash_cool;
+        self.crash_energy = other.crash_energy;
         self.pedal = other.pedal;
         self.seesaw = std::mem::take(&mut other.seesaw);
         self.tickets = other.tickets;
@@ -492,6 +504,27 @@ impl Career {
 
     /// A crash of `energy` joules at `speed` m/s: it weighs min(|v| / 5, 1) on the driving.
     pub fn crashed(&mut self, energy: f32, speed: f32) {
+        // (edited build) one crash for the blows of one moment: within 2 s of the last one
+        // counted they are the same, unless far harder (a scrape that ends in a wall)
+        if self.crash_cool > 0.0 {
+            let much_harder = energy > (self.crash_energy * 4.0).max(50_000.0);
+            if !much_harder {
+                self.crash_cool = CRASH_COOL;
+                return;
+            }
+            if self.crash_energy > 50_000.0 {
+                return;
+            }
+            // (it was counted as light: now it is the heavy one)
+            if energy > 50_000.0 {
+                self.crashes[3] += 1;
+            }
+            self.crash_energy = energy;
+            self.crash_cool = CRASH_COOL;
+            return;
+        }
+        self.crash_cool = CRASH_COOL;
+        self.crash_energy = energy;
         self.crashes[0] += 1;
         if energy > 50_000.0 {
             self.crashes[3] += 1;
@@ -810,6 +843,25 @@ mod tests {
         assert_eq!([r[1], r[2]], [75.0, 75.0]);
     }
 
+    /// (edited build) A scrape reports a blow every frame: it is one crash, and the blow
+    /// that ends it in a wall makes it a heavy one, not a second.
+    #[test]
+    fn the_blows_of_one_moment_are_one_crash() {
+        let mut c = Career::default();
+        for _ in 0..300 {
+            c.crashed(800.0, 2.0);
+        }
+        assert_eq!((c.crashes[0], c.crashes[3]), (1, 0));
+        c.crashed(90_000.0, 6.0);
+        assert_eq!((c.crashes[0], c.crashes[3]), (1, 1));
+        c.crashed(120_000.0, 6.0);
+        assert_eq!((c.crashes[0], c.crashes[3]), (1, 1));
+        // later, another
+        c.crash_cool = 0.0;
+        c.crashed(800.0, 2.0);
+        assert_eq!(c.crashes[0], 2);
+    }
+
     /// A trip reopened after its end was told goes on from its start, and its end is told
     /// again.
     #[test]
@@ -819,6 +871,7 @@ mod tests {
         c.crashed(1000.0, 2.5);
         assert_eq!(c.trip_ended(1).map(|r| r[0]), Some(50.0));
         c.trip_reopened(1);
+        c.crash_cool = 0.0; // (a crash of its own, later)
         c.crashed(1000.0, 2.5);
         assert_eq!(c.trip_ended(1).map(|r| r[0]), Some(25.0));
     }

@@ -465,13 +465,28 @@ impl VehicleInstance {
         let radius =
             ((0.3 + (energy / 60_000.0).sqrt() * 0.3) / spec.stiffness.sqrt()).clamp(0.25, 1.6);
         let cockpit = self.cockpit();
-        // (the vehicle's overall box: what only the inside of it holds is not dented)
+        // (the vehicle's overall box: what only the inside of it holds is not dented) - of
+        // the meshes round the body only, each cut to it: a mesh far off the bus (a model
+        // that parks a part out of sight, a camera's marker) made the box so big that no
+        // panel reached its outside, and nothing dented at all
+        let bb = self.damage_box();
+        let (half, mid) = (
+            Vec3::new(bb[0], bb[1], bb[2]) * 0.5 + Vec3::splat(1.0),
+            Vec3::new(bb[3], bb[4], bb[5]),
+        );
+        let (near_lo, near_hi) = (mid - half, mid + half);
         let whole = (0..self.ty.meshes.len())
             .filter(|&i| !is_shadow_mesh(&self.ty, i) && self.ty.meshes[i].skin.is_empty())
             .filter_map(|i| posed_box(self, i))
+            .filter(|b| {
+                let m = (b.0 + b.1) * 0.5;
+                m.cmpge(near_lo).all() && m.cmple(near_hi).all()
+            })
+            .map(|b| (b.0.max(near_lo), b.1.min(near_hi)))
             .fold(None::<(Vec3, Vec3)>, |acc, b| {
                 Some(acc.map_or(b, |a| (a.0.min(b.0), a.1.max(b.1))))
             });
+        let (mut near, mut inside, mut cab, mut dented) = (0, 0, 0, 0);
         for i in 0..self.ty.meshes.len() {
             let mesh = &self.ty.meshes[i];
             // (edited build: the glass goes in with the frame round it - left as it was, the
@@ -491,12 +506,16 @@ impl VehicleInstance {
             if point.distance(point.clamp(bx.0, bx.1)) > radius {
                 continue;
             }
+            near += 1;
             if whole.is_some_and(|w| !reaches_outside(bx, w, 0.2)) {
+                inside += 1;
                 continue;
             }
             if cockpit.is_some_and(|(lo, hi)| lo.cmple(bx.0).all() && hi.cmpge(bx.1).all()) {
+                cab += 1;
                 continue;
             }
+            dented += 1;
             let inverse = self.mesh_transforms[i].inverse();
             self.marks.push_back(BodyMark::Dent(VehicleDent {
                 mesh: i,
@@ -515,6 +534,13 @@ impl VehicleInstance {
                 },
             }));
         }
+        // (edited build) what the blow did, for the log
+        log::info!(
+            "damage: dent at {:.2},{:.2},{:.2} energy {:.0} J depth {:.3} m radius {:.2} m: \
+             {near} parts near, {inside} inside only, {cab} in the cab, {dented} dented \
+             (body {:?})",
+            point.x, point.y, point.z, energy, depth, radius, whole
+        );
     }
 
     /// A scratch from `from` to `to` (the vehicle's frame) on the paint facing `outward`:
@@ -1022,6 +1048,21 @@ impl VehicleInstance {
                 Some((i, self.glass_of(i, Some(point))?))
             })
             .collect::<Vec<_>>();
+        // (edited build) which panes, for the log
+        log::info!(
+            "damage: glass at {:.2},{:.2},{:.2} energy {:.0} J: {} panes broken: {}",
+            point.x,
+            point.y,
+            point.z,
+            energy,
+            nearby.len(),
+            nearby
+                .iter()
+                .take(12)
+                .map(|(i, g)| format!("{} ({g:?})", mesh_names(&self.ty, *i)[1]))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         for (i, glass) in nearby {
             self.glass_broken[i] = true;
             self.damage.panes += 1;
