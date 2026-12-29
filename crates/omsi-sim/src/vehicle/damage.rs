@@ -466,10 +466,10 @@ impl VehicleInstance {
         let radius =
             ((0.3 + (energy / 60_000.0).sqrt() * 0.3) / spec.stiffness.sqrt()).clamp(0.25, 1.6);
         let cockpit = self.cockpit();
-        // (edited build) What only the inside of the vehicle holds is not dented: of the parts
-        // the blow reaches, those whose outer edge, the way it came from, is within `SKIN`
-        // of the outermost one there - the panels, bumpers, mirrors, wipers and glass, not the
-        // dashboard, the seats and the poles behind them. (Judged against the whole
+        // (edited build) What only the inside of the vehicle holds is not dented by a light
+        // blow: of the parts the blow reaches, those whose outer edge, the way it came from,
+        // is within `SKIN` of the outermost one there - the panels, bumpers, mirrors, wipers
+        // and glass - take all of it, and those behind them only what is left past them. (Judged against the whole
         // vehicle's box, a model's far-off or tall parts made that box so big that no panel
         // reached its outside, and a 90 km/h blow dented two meshes of 267.)
         const SKIN: f32 = 0.25;
@@ -507,7 +507,16 @@ impl VehicleInstance {
         let outermost = hit.iter().map(|h| reach(h.1)).fold(f32::MIN, f32::max);
         let (near, mut inside, mut cab, mut dented) = (hit.len(), 0, 0, 0);
         for (i, bx) in hit {
-            if reach(bx) < outermost - SKIN {
+            // (edited build) a part further in is reached only by what of the blow is left
+            // past it: the glass and the panels went in through a dashboard that stood as it
+            // was, so what lies behind them gives way once they get to it
+            let gap = outermost - reach(bx);
+            let (depth, max_depth) = if gap < SKIN {
+                (depth, max_depth)
+            } else {
+                (depth - gap, max_depth - gap)
+            };
+            if depth < 0.006 || max_depth < 0.006 {
                 inside += 1;
                 continue;
             }
