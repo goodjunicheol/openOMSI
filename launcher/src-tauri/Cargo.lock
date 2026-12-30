@@ -3092,6 +3092,7 @@ dependencies = [
  "omsi-content",
  "omsi-job",
  "omsi-map",
+ "omsi-mapmaker",
  "omsi-model",
  "omsi-net",
  "omsi-timetable",
@@ -3118,6 +3119,18 @@ dependencies = [
  "log",
  "memmap2",
  "omsi-cfg",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "omsi-mapmaker"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "glam",
+ "image",
+ "omsi-map",
+ "serde",
  "thiserror 2.0.21",
 ]
 

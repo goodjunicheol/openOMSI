@@ -1,0 +1,20 @@
+[package]
+name = "omsi-mapmaker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Makes an OMSI 2 map from a folder of CSV tables: roads, junctions, stops, lines, scenery"
+
+[dependencies]
+omsi-map = { path = "../omsi-map" }
+encoding_rs.workspace = true
+glam.workspace = true
+image.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+omsi-cfg = { path = "../omsi-cfg" }
+omsi-o3d = { path = "../omsi-o3d" }
+omsi-scenery = { path = "../omsi-scenery" }
+omsi-timetable = { path = "../omsi-timetable" }

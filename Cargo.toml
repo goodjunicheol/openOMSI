@@ -11,6 +11,7 @@ members = [
     "crates/omsi-scenery",
     "crates/omsi-map",
     "crates/omsi-mapdraw",
+    "crates/omsi-mapmaker",
     "crates/omsi-navigator",
     "crates/omsi-trolley",
     "crates/omsi-transit",

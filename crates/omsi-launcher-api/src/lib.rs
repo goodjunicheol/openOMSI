@@ -1040,12 +1040,25 @@ fn list_dir(path: Option<String>, archives: bool) -> Answer {
     }))
 }
 
+/// The page's folders of tables, and the maps made from them.
+fn map_maker(cmd: &str, args: &Value) -> Answer {
+    let name = || arg::<String>(args, "name");
+    match cmd {
+        "map_project_create" => to_json(core::map_maker::create(&name()?).map_err(err)?),
+        "map_project_make" => to_json(core::map_maker::make(&name()?).map_err(err)?),
+        _ => to_json(core::map_maker::list().map_err(err)?),
+    }
+}
+
 /// The AI Lists' layer (#3523): empty for the map, else a scenario's folder below `Chrono`.
 fn layer(args: &Value) -> Result<String, String> {
     Ok(arg::<Option<String>>(args, "layer")?.unwrap_or_default())
 }
 
 pub fn call(cmd: &str, args: &Value, p: &dyn Platform) -> Answer {
+    if cmd.starts_with("map_project") {
+        return map_maker(cmd, args);
+    }
     answer(cmd, args, p).map_err(|e| core::i18n::tr(&e))
 }
 

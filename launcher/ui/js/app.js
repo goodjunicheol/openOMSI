@@ -19,6 +19,7 @@ import { ControlsPage } from './pages/controls.js';
 import { GamesPage } from './pages/games.js';
 import { TutorialsPage } from './pages/tutorials.js';
 import { AddonsPage } from './pages/addons.js';
+import { MapMakerPage } from './pages/map-maker.js';
 import { TimetablePage } from './pages/timetable.js';
 import { SetupPage } from './pages/setup.js';
 import { MobileApp } from './mobile/mobile.js';
@@ -36,7 +37,7 @@ if (PHONE) document.documentElement.classList.add('phone');
 
 const GROUPS = [
   ['Play', [['home', 'Home', 'home', HomePage], ['drive', 'Drive', 'bus', DrivePage], ['job', 'Driver job', 'badge', JobPage], ['depot', 'Depot', 'garage', DepotPage], ['multiplayer', 'Servers', 'globe', MultiplayerPage], ['games', 'Running games', 'gamepad', GamesPage]]],
-  ['Content', [['mods', 'Mods', 'puzzle', ModsPage], ['plugins', 'Plugins', 'power', PluginsPage], ['timetable', 'Timetable', 'clock', TimetablePage], ['addons', 'Add-ons', 'globe', AddonsPage]]],
+  ['Content', [['mods', 'Mods', 'puzzle', ModsPage], ['plugins', 'Plugins', 'power', PluginsPage], ['timetable', 'Timetable', 'clock', TimetablePage], ['mapmaker', 'Map maker', 'map', MapMakerPage], ['addons', 'Add-ons', 'globe', AddonsPage]]],
   ['Options', [['settings', 'Settings', 'sliders', SettingsPage], ['controls', 'Controls', 'keyboard', ControlsPage], ['setup', 'Setup', 'folder', SetupPage]]],
   ['Help', [['tutorials', 'Tutorials', 'book', TutorialsPage], ['troubleshoot', 'Troubleshooting', 'alert', TroubleshootPage]]],
 ];

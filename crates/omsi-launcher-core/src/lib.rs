@@ -26,6 +26,7 @@ pub mod index;
 pub mod input_profiles;
 pub mod install;
 pub mod instances;
+pub mod map_maker;
 pub mod map_uses;
 pub mod min_fps;
 pub mod mods;
@@ -3191,6 +3192,9 @@ pub fn cli(cmd: &str, arg: &str) -> Result<Value> {
         "maps" => serde_json::to_value(list_maps()?)?,
         "vehicles" => serde_json::to_value(list_vehicles()?)?,
         "weather" => serde_json::to_value(list_weather()?)?,
+        "map_projects" => serde_json::to_value(map_maker::list()?)?,
+        "map_project_create" => serde_json::to_value(map_maker::create(&s("name"))?)?,
+        "map_project_make" => serde_json::to_value(map_maker::make(&s("name"))?)?,
         "lines" => serde_json::to_value(list_lines(&s("map"), &s("date"))?)?,
         "ai_vehicles" => serde_json::to_value(ai_lists::vehicles(false)?)?,
         "ai_lists" => ai_lists::view(&s("map"), &s("date"), &s("layer"))?,

@@ -181,6 +181,7 @@ The documentation is on the website, **https://openomsi.org/**, and in [`docs/`]
 | [Development Tools](https://github.com/openOMSI-org/openOMSI-Development-Tools) | the plugin workbench: projects, API docs, the `.oop` compiler |
 | [Add-ons](docs/ADDONS.md) | the launcher's directory of add-ons, and how to list yours |
 | [Content formats](docs/FORMATS.md) | every OMSI 2 file format |
+| [Map maker](docs/MAP_MAKER.md) | maps from CSV tables of roads, stops and lines (Korean) |
 | [Routes](docs/ROUTES.md) | timetables, chrono, HOF files, IBIS |
 | [Building](docs/BUILDING.md) | building from source on every platform |
 | [Architecture](docs/ARCHITECTURE.md) | crates, threading, renderer |

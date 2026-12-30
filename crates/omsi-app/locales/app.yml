@@ -10126,3 +10126,39 @@ _version: 2
   en: "AI keeps junctions clear"
 "AI cars do not drive into a crossing unless the road out has room for them, and do not stop on the crossing paths: no gridlock when the lights change. Off: openOMSI's looser rule":
   en: "AI cars do not drive into a crossing unless the road out has room for them, and do not stop on the crossing paths: no gridlock when the lights change. Off: openOMSI's looser rule"
+"Map maker":
+  en: "Map maker"
+"Write roads, stops and lines in CSV files and make a map of them.":
+  en: "Write roads, stops and lines in CSV files and make a map of them."
+"New map":
+  en: "New map"
+"No map of your own yet":
+  en: "No map of your own yet"
+"A new map starts with a small town you can change.":
+  en: "A new map starts with a small town you can change."
+"Open the tables":
+  en: "Open the tables"
+"Make the map":
+  en: "Make the map"
+"Making the map":
+  en: "Making the map"
+"Map name":
+  en: "Map name"
+"{file}, line {line}":
+  en: "{file}, line {line}"
+"Roads":
+  en: "Roads"
+"Junctions":
+  en: "Junctions"
+"Traffic lights":
+  en: "Traffic lights"
+"Trips a day":
+  en: "Trips a day"
+"No map could be made from these tables.":
+  en: "No map could be made from these tables."
+"The map was made without the rows marked below.":
+  en: "The map was made without the rows marked below."
+"there is no content folder to write to":
+  en: "there is no content folder to write to"
+"{name} cannot be the name of a folder":
+  en: "{name} cannot be the name of a folder"

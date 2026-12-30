@@ -1447,3 +1447,12 @@ html.phone .ail-tick { width: 28px; height: 28px; }
 .notes .notes-h1 { font-size: 15px; }
 .notes .notes-h2 { font-size: 14px; }
 .notes > :last-child { margin-bottom: 0; }
+
+/* the map maker: the map from above, its figures, what its tables get wrong */
+.map-preview { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.map-preview svg { display: block; width: 100%; height: min(56vh, 520px); }
+.map-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.map-figures dt { color: var(--muted); font-size: 12.5px; }
+.map-figures dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.map-issue { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.map-issue .icon { flex: none; margin-top: 2px; }
